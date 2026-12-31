@@ -1,11 +1,12 @@
 // The Grasslands around the warehouse: sky, field, trees, fence and the building's outside.
-// Returns the boxes you can't walk through, as [x0, x1, z0, z1].
+// Returns { solids, areas, update }; boxes are [x0, x1, z0, z1].
 import * as THREE from 'three';
+import { buildForest, GATE } from './forest.js';
 
 export const FIELD = { x0: -24, x1: 24, z0: -18, z1: 34 }; // inside the fence
 const SUN = new THREE.Vector3(-.62, .2, .76).normalize();  // direction towards the sun
 
-export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel }) {
+export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi }) {
   const { w: W, d: D, h: H } = ROOM;
   const solids = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -45,22 +46,23 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel }) {
     s.addColorStop(0, 'rgba(150,112,74,.95)'); s.addColorStop(.6, 'rgba(150,112,74,.7)'); s.addColorStop(1, 'rgba(150,112,74,0)');
     g.fillStyle = s; g.fillRect(0, 0, 256, 256);
   }) }), 0, -.02, D / 2 + 4.3);
-  dirt.rotation.x = -Math.PI / 2; dirt.userData.skip = true;
+  dirt.rotation.x = -Math.PI / 2; dirt.userData.skip = true; dirt.renderOrder = -2;
 
   const ball = new THREE.SphereGeometry(1, 40, 20);
   const green = mat('#6d8f43'), far = mat('#8a4f56'), farther = mat('#a96158');
   for (const [m, dist, tall, wide, n, turn] of [[green, 78, 9, 26, 11, 0], [far, 112, 24, 34, 11, .3], [farther, 145, 38, 40, 12, .1]]) {
     for (let i = 0; i < n; i++) {
       const a = turn + i / n * Math.PI * 2;
+      if (m === green && Math.sin(a) < -.35) continue; // the forest is there
       put(ball, m, Math.sin(a) * dist, -2, Math.cos(a) * dist).scale.set(wide * rnd(.85, 1.2), tall * rnd(.6, 1.15), wide * .7);
     }
   }
 
   /* long evening shadows, painted on the ground */
-  const shadow = new THREE.MeshBasicMaterial({ color: '#1d2414', transparent: true, opacity: .34, depthWrite: false, side: THREE.DoubleSide });
+  const shadow = new THREE.MeshBasicMaterial({ color: '#1d2414', transparent: true, opacity: .34, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -40 });
   const cast = (points, y) => { // points: outline on the ground, in order
     const g = new THREE.ShapeGeometry(new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, z))));
-    const o = put(g, shadow, 0, y, 0); o.rotation.x = Math.PI / 2; o.userData.skip = true;
+    const o = put(g, shadow, 0, y, 0); o.rotation.x = Math.PI / 2; o.userData.skip = true; o.renderOrder = -1;
   };
   const away = h => [-SUN.x / SUN.y * h * .55, -SUN.z / SUN.y * h * .55];
   const [bx, bz] = away(H + .6), hw = W / 2 + .1, hd = D / 2 + .1;
@@ -80,7 +82,7 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel }) {
     if (x > FIELD.x0 && x < FIELD.x1 && z > FIELD.z0 && z < FIELD.z1) solids.push([x - .2 * s, x + .2 * s, z - .2 * s, z + .2 * s]);
   };
   [[-10, 13, 1.2], [11, 17, 1.35], [17, 7, 1], [-17, 24, 1.3], [5, 29, 1.1], [-15, -8, 1.15], [14, -11, 1.25],
-    [-34, 30, 1.6], [-12, 46, 1.7], [16, 48, 1.5], [36, 26, 1.7], [38, -4, 1.5], [-38, 4, 1.6], [-30, -28, 1.7], [6, -34, 1.6], [30, -28, 1.5]]
+    [-12, 46, 1.7], [16, 48, 1.5], [36, 26, 1.7], [38, -4, 1.5], [6, -34, 1.6], [30, -28, 1.5]]
     .forEach(([x, z, s], i) => tree(x, z, s, i));
 
   /* grass */
@@ -101,6 +103,7 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel }) {
     const a = rnd(0, Math.PI * 2), r = 4 + Math.random() ** 1.4 * 34, x = Math.sin(a) * r, z = Math.cos(a) * r + 3;
     if (Math.abs(x) < W / 2 + .4 && Math.abs(z) < D / 2 + .4) continue;
     if (Math.abs(x) < 1.8 && z > 0 && z < D / 2 + 6) continue;
+    if (x < FIELD.x0 || (x < 0 && Math.abs(z - Math.min(10, 5 - x * .8)) < 1.5)) continue; // forest, path
     at.position.set(x, -.04, z); at.rotation.y = rnd(0, 6); at.scale.setScalar(rnd(.7, 1.7)); at.updateMatrix();
     grass.setMatrixAt(i, at.matrix);
     grass.setColorAt(i, tint.set(['#8fae4c', '#a9b957', '#76973f'][i % 3]));
@@ -113,13 +116,20 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel }) {
   const wood = mat('#8a6a4a');
   const { x0, x1, z0, z1 } = FIELD, posts = [];
   for (let x = x0; x <= x1; x += 3) posts.push([x, z0], [x, z1]);
-  for (let z = z0 + 3; z < z1; z += 3) posts.push([x0, z], [x1, z]);
+  for (let z = z0 + 3; z < z1; z += 3) {
+    posts.push([x1, z]);
+    if (Math.abs(z - GATE.z) > GATE.w / 2 + 1.5) posts.push([x0, z]);
+  }
   const pole = new THREE.InstancedMesh(new THREE.BoxGeometry(.14, 1.25, .14), wood, posts.length);
   posts.forEach(([x, z], i) => { at.position.set(x, .57, z); at.rotation.set(0, 0, 0); at.scale.setScalar(1); at.updateMatrix(); pole.setMatrixAt(i, at.matrix); });
   scene.add(pole);
   for (const y of [.5, .95]) {
     for (const z of [z0, z1]) box(x1 - x0, .11, .05, wood, (x0 + x1) / 2, y, z);
-    for (const x of [x0, x1]) box(.05, .11, z1 - z0, wood, x, y, (z0 + z1) / 2);
+    box(.05, .11, z1 - z0, wood, x1, y, (z0 + z1) / 2);
+    // The west side leaves room for the forest gate
+    const a = GATE.z - GATE.w / 2 - .6, b = GATE.z + GATE.w / 2 + .6;
+    box(.05, .11, a - z0, wood, x0, y, (z0 + a) / 2);
+    box(.05, .11, z1 - b, wood, x0, y, (z1 + b) / 2);
   }
 
   /* the warehouse from outside; these walls also keep the lamp's light in */
@@ -156,5 +166,10 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel }) {
   const X = W / 2 + .12, Zb = D / 2 + .12;
   solids.push([-X, -W / 2 + .1, -Zb, Zb], [W / 2 - .1, X, -Zb, Zb], [-X, X, -Zb, -D / 2 + .2],
     [-X, -DOOR.w / 2, D / 2 - .2, Zb], [DOOR.w / 2, X, D / 2 - .2, Zb]);
-  return solids;
+  const forest = buildForest(scene, { mat, paint, hemi, tuft });
+  return {
+    solids: [...solids, ...forest.solids],
+    areas: [[FIELD.x0 + .5, FIELD.x1 - .5, FIELD.z0 + .5, FIELD.z1 - .5], ...forest.areas],
+    update: forest.update,
+  };
 }

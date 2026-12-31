@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sniper Elite</title>
-<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; The door rolls up onto a grassy field at sunset with trees and a fence that you can walk around. Bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
+<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; The door rolls up onto a grassy field at sunset with trees and a fence that you can walk around, and a big gateway leads into a pine forest. Bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -120,7 +120,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <p id="hint" role="status"></p>
 <div id="map" role="dialog" aria-label="Map" hidden>
 <svg id="isle" viewBox="0 0 800 800" aria-label="Island map with six biomes"></svg>
-<div id="legend"><h2>Map</h2><p id="about" aria-live="polite"></p><small>Just a map for now, no travel yet.</small><button id="shut" type="button">Close</button></div>
+<div id="legend"><h2>Map</h2><p id="about" aria-live="polite"></p><small>You can walk to the Grasslands and the Forest. More to come.</small><button id="shut" type="button">Close</button></div>
 </div>
 </div>
 <script>
@@ -135,7 +135,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 }
 </script>
 <script type="module">
-import { makeMap, drawMap } from './map.js';
+import { makeMap, drawMap, setPlace } from './map.js';
 const $ = id => document.getElementById(id);
 const menu = $('menu'), box = $('game'), view = $('view'), hint = $('hint');
 let stale = false; // a newer version is on the server
@@ -143,7 +143,8 @@ let game, touch = matchMedia('(pointer: coarse)').matches, timer;
 
 // Build the warehouse while the menu is showing, so Play is instant
 let armed = false;
-const showGear = ({ equipped, scoped, looking }) => {
+const showGear = ({ equipped, scoped, looking, place }) => {
+  setPlace(place, $('mini'), $('isle'));
   $('slot').ariaPressed = equipped; $('scope').ariaPressed = scoped;
   $('acts').hidden = !equipped;
   $('dot').hidden = !equipped || looking;
@@ -193,9 +194,7 @@ $('play').addEventListener('click', async () => {
     say('The 3D view could not start. Reload the page to try again.');
   }
 });
-drawMap($('mini'));
-// The pin is tiny at this size, so make it stand out
-$('mini').querySelector('.here').setAttribute('transform', 'translate(410 430) scale(2)');
+drawMap($('mini'), 1, 2);
 makeMap($('isle'), $('about'));
 const openMap = on => {
   if (!game || box.hidden || $('map').hidden !== on) return;
@@ -232,7 +231,7 @@ $('exit').addEventListener('click', () => {
 // Self-updating: when the website changes, reload, but never in the middle of a game
 if (/(\.github\.io|^localhost)$/.test(location.hostname)) {
   navigator.serviceWorker?.register('sw.js').catch(() => {});
-  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js', 'outside.js'].map(async f => {
+  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js', 'outside.js', 'forest.js'].map(async f => {
     const res = await fetch(f, { method: 'HEAD', cache: 'no-store' });
     if (!res.ok) throw new Error(res.status);
     return res.headers.get('etag') || res.headers.get('last-modified');

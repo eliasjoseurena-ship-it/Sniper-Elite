@@ -1,12 +1,12 @@
 // First-person warehouse with a working mirror.
 // createGame(canvas, stick, onGear) builds everything up front and returns
-// { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking }) reports gear
-// changes; `looking` is true while the eye is at the scope.
+// { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking, place }) reports changes;
+// `place` is the biome you're in; `looking` is true while the eye is at the scope.
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 import { makeRifle, MUZZLE } from './rifle.js';
 import { makeLegs } from './legs.js';
-import { buildOutside, FIELD } from './outside.js';
+import { buildOutside } from './outside.js';
 import { gunshot, boltClick, doorRumble, wakeSound } from './sound.js';
 
 const ROOM = { w: 6, d: 7, h: 3.6 };   // metres
@@ -74,7 +74,7 @@ export function createGame(canvas, stick, onGear) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#1b1a22');
-  const camera = new THREE.PerspectiveCamera(70, 1, .05, 230);
+  const camera = new THREE.PerspectiveCamera(70, 1, .1, 230);
   camera.rotation.order = 'YXZ';
 
   const mat = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...more });
@@ -141,7 +141,8 @@ export function createGame(canvas, stick, onGear) {
   }
 
   /* ---------- lamps ---------- */
-  scene.add(new THREE.HemisphereLight('#ffe3cc', '#8d7a78', 2.5));
+  const hemi = new THREE.HemisphereLight('#ffe3cc', '#8d7a78', 2.5);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight('#ff9a5c', .7);
   sun.position.set(-6, 3, 6);
   scene.add(sun);
@@ -179,7 +180,7 @@ export function createGame(canvas, stick, onGear) {
   for (const x of [-1.59, 1.59]) box(.18, 2.5, .34, steel, x, 1.25, D / 2 + .01);
   box(3.36, .3, .3, steel, 0, 2.6, D / 2 - .15);
 
-  const solids = buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel });
+  const { solids, areas, update: updateAir } = buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi });
 
   /* ---------- mirror ---------- */
   const mz = -D / 2 + .14;
@@ -316,7 +317,11 @@ export function createGame(canvas, stick, onGear) {
     ray.setFromCamera(new THREE.Vector2(0, 0), camera);
     const hit = ray.intersectObjects(scene.children, true).find(h => h.object.isMesh && !h.object.userData.skip);
     if (!hit) return;
-    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    const n = hit.face.normal.clone();
+    if (hit.instanceId !== undefined) { // one of many copies: allow for its own turn and size
+      const m = new THREE.Matrix4(); hit.object.getMatrixAt(hit.instanceId, m); n.transformDirection(m);
+    }
+    n.transformDirection(hit.object.matrixWorld);
     if (n.dot(ray.ray.direction) > 0) n.negate();
     const glass = hit.object === mirror;
     const hole = new THREE.Mesh(glass ? crackGeo : holeGeo, glass ? crackMat : holeMat);
@@ -329,9 +334,9 @@ export function createGame(canvas, stick, onGear) {
   }
 
   /* ---------- gear ---------- */
-  let equipped = false, scoped = false, looking = false;
+  let equipped = false, scoped = false, looking = false, place = 'grass';
   let draw = 0, aim = 0, wait = 0, kick = 0, flashAge = 9, puffAge = 9, baseFov = 68;
-  const report = () => onGear({ equipped, scoped, looking });
+  const report = () => onGear({ equipped, scoped, looking, place });
   const equip = (on = !equipped) => {
     if (on === equipped) return;
     equipped = on; scoped = false; draw = 0;
@@ -486,7 +491,7 @@ export function createGame(canvas, stick, onGear) {
   addEventListener('pointercancel', lift);
 
   /* ---------- movement ---------- */
-  const free = (x, z) => x > FIELD.x0 + .5 && x < FIELD.x1 - .5 && z > FIELD.z0 + .5 && z < FIELD.z1 - .5 &&
+  const free = (x, z) => areas.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1) &&
     !(doorOpen < .85 && Math.abs(x) < W / 2 && z > D / 2 - RADIUS - .2) && // shut until it's above your head
     !solids.some(([x0, x1, z0, z1]) => {
       const dx = x - Math.max(x0, Math.min(x, x1)), dz = z - Math.max(z0, Math.min(z, z1));
@@ -530,6 +535,9 @@ export function createGame(canvas, stick, onGear) {
     });
     updateGear(dt);
     updateDoor(dt);
+    updateAir(px);
+    const spot = px < -25 ? 'forest' : 'grass';
+    if (spot !== place) { place = spot; report(); }
     // Skip the reflection when the walls hide the mirror anyway
     mirror.visible = pz < D / 2 || Math.abs(px) < DOOR.w / 2 + (pz - D / 2) * .5;
   }
@@ -580,7 +588,8 @@ export function createGame(canvas, stick, onGear) {
   equipped = true; draw = 1; flashAge = puffAge = 0;
   for (const m of [holeMat, crackMat]) { const h = new THREE.Mesh(holeGeo, m); h.position.set(0, 1.6, -1); h.userData.age = 0; scene.add(h); holes.push(h); }
   tick(0);
-  yaw = Math.PI; tick(0); // and the view outside
+  yaw = Math.PI; tick(0); // and the views outside
+  yaw = Math.PI / 2; tick(0);
   spawn();
 
   return {
