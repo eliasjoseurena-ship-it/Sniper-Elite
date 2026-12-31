@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sniper Elite</title>
-<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Walk and look around with keyboard and mouse or with touch controls.">
+<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; bullet holes stay. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -19,7 +19,7 @@
 @media(display-mode:standalone),(display-mode:fullscreen){:root{--full:100vh}}
 html,body{height:var(--full)}
 body{margin:0;color-scheme:dark;background:#1b1a22;color:#fff3df;overflow:hidden}
-svg{position:fixed;left:0;top:0;width:100%;height:var(--full)}
+body>svg{position:fixed;left:0;top:0;width:100%;height:var(--full)}
 main{position:fixed;left:0;top:0;width:100%;height:var(--full);padding:max(clamp(40px,13vh,130px),calc(var(--t) + 24px)) calc(16px + var(--r)) 0 calc(16px + var(--l));display:flex;flex-direction:column;align-items:center;gap:clamp(20px,4vh,40px)}
 h1,button{font-family:"Saira Stencil One",Impact,"Arial Narrow",sans-serif;font-weight:400;text-transform:uppercase;line-height:1}
 h1{margin:0;font-size:clamp(44px,min(11vw,17vh),128px);text-align:center;text-shadow:0 4px 0 #5b2c33}
@@ -37,6 +37,21 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #stick{display:none;position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border:3px solid #fff3df99;border-radius:50%;background:#1b1a2255;pointer-events:none}
 #stick.on{display:block}
 #stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#fff3dfcc}
+#hud button{font-size:17px;padding:0;color:#fff3df;background:#1b1a22cc;border:3px solid #fff3df99;box-shadow:none;touch-action:none}
+#hud button:active{transform:scale(.94)}
+#hud button[aria-pressed=true]{border-color:#35d05b;background:#14762fcc}
+#slot{position:absolute;left:50%;bottom:calc(14px + var(--b));width:92px;height:68px;margin-left:-46px}
+#slot svg{display:block;width:78px;margin:auto}
+#slot b{position:absolute;left:7px;top:5px;font:600 13px/1 system-ui,sans-serif}
+#acts{position:absolute;right:calc(18px + var(--r));bottom:calc(18px + var(--b));display:flex;flex-direction:column;align-items:center;gap:14px}
+#hud #acts button{width:78px;height:78px;border-radius:50%}
+#hud #shoot{width:92px;height:92px;background:#c23a2ecc}
+@media(min-width:560px){#acts{flex-direction:row;align-items:flex-end}}
+#dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff3df;box-shadow:0 0 0 1.5px #1b1a22aa;pointer-events:none}
+#lens{position:absolute;left:50%;top:50%;width:94vmin;height:94vmin;transform:translate(-50%,-50%);border-radius:50%;box-shadow:inset 0 0 5vmin 1vmin #000,0 0 0 100vmax #08080a;pointer-events:none}
+#lens svg{display:block;width:100%;height:100%}
+.looking #hint{display:none}
+.looking #slot{opacity:.55}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 </head>
@@ -76,6 +91,12 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <div id="game" hidden>
 <canvas id="view" tabindex="-1" aria-label="First-person view of a small warehouse with a mirror"></canvas>
 <div id="stick"><i></i></div>
+<div id="lens" hidden><svg viewBox="-100 -100 200 200" aria-hidden="true"><g stroke="#0a0a0a" fill="none"><path stroke-width="2.4" d="M-100 0H-46M46 0H100M0 46V100"/><path stroke-width=".5" d="M-46 0H-2M2 0H46M0-100V-2M0 2V46"/><path stroke-width=".6" d="M-36-2V2M-27-2V2M-18-2V2M-9-2V2M9-2V2M18-2V2M27-2V2M36-2V2M-2 9H2M-3 18H3M-2 27H2M-3 36H3"/></g><circle r=".9" fill="#e3261b"/></svg></div>
+<div id="dot" hidden></div>
+<div id="hud">
+<button id="slot" type="button" aria-label="Sniper rifle" aria-pressed="false"><b>1</b><svg viewBox="0 0 120 40" aria-hidden="true"><path fill="#fff3df" d="M2 20L28 17 34 14H70L74 17H108V15H118V21H108V19.500L74 20 70 24H54L52 30H45V24H39L34 34H27L29 24 4 33zM36 5H44L47 7H60L64 4H73V12H64L60 10H47L44 12H36zM49 10h3v4h-3zM58 10h3v4h-3z"/></svg></button>
+<div id="acts" hidden><button id="scope" type="button" aria-pressed="false">Scope</button><button id="shoot" type="button">Shoot</button></div>
+</div>
 <button id="exit" type="button">Menu</button>
 <p id="hint" role="status"></p>
 </div>
@@ -97,9 +118,19 @@ let stale = false; // a newer version is on the server
 let game, touch = matchMedia('(pointer: coarse)').matches, timer;
 
 // Build the warehouse while the menu is showing, so Play is instant
+let armed = false;
+const showGear = ({ equipped, scoped, looking }) => {
+  $('slot').ariaPressed = equipped; $('scope').ariaPressed = scoped;
+  $('acts').hidden = !equipped;
+  $('dot').hidden = !equipped || looking;
+  $('lens').hidden = !looking;
+  box.classList.toggle('looking', looking);
+  if (equipped && !armed && !touch) say('Click to shoot, right-click to scope, 1 to put it away', 6000);
+  armed = equipped;
+};
 const ready = import('./game.js').then(async ({ createGame }) => {
   await new Promise(done => setTimeout(done, 50)); // let the menu paint first
-  game = createGame(view, $('stick'));
+  game = createGame(view, $('stick'), showGear);
 });
 ready.catch(() => {});
 
@@ -131,6 +162,11 @@ $('play').addEventListener('click', async e => {
     say('The 3D view could not start. Reload the page to try again.');
   }
 });
+// Act on touch-down: phones send no click while another finger is on the screen
+for (const [id, act] of [['slot', 'equip'], ['scope', 'scope'], ['shoot', 'shoot']]) {
+  $(id).addEventListener('pointerdown', e => { if (e.button === 0) game?.[act](e); });
+  $(id).addEventListener('click', e => { if (e.detail === 0) game?.[act](); }); // keyboard
+}
 $('exit').addEventListener('click', () => {
   game?.stop();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -141,7 +177,7 @@ $('exit').addEventListener('click', () => {
 // Self-updating: when the website changes, reload, but never in the middle of a game
 if (/(\.github\.io|^localhost)$/.test(location.hostname)) {
   navigator.serviceWorker?.register('sw.js').catch(() => {});
-  const stamp = async () => (await Promise.all(['./', 'game.js'].map(async f => {
+  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js'].map(async f => {
     const res = await fetch(f, { method: 'HEAD', cache: 'no-store' });
     if (!res.ok) throw new Error(res.status);
     return res.headers.get('etag') || res.headers.get('last-modified');

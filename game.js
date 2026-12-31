@@ -1,12 +1,17 @@
 // First-person warehouse with a working mirror.
-// createGame(canvas, stick) builds everything up front and returns { start, stop }.
+// createGame(canvas, stick, onGear) builds everything up front and returns
+// { start, stop, equip, shoot, scope }. onGear({ equipped, scoped, looking }) reports gear
+// changes; `looking` is true while the eye is at the scope.
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
+import { makeRifle, MUZZLE } from './rifle.js';
+import { gunshot, boltClick, wakeSound } from './sound.js';
 
 const ROOM = { w: 6, d: 7, h: 3.6 };   // metres
 const EYE = 1.65, RADIUS = 0.35, SPEED = 3.2;
 const SPAWN = { x: 0, z: .1, yaw: 0 }; // looking at the mirror
 const MIRROR = { w: 3.2, h: 2.5, y: 1.55 };
+const ZOOM = 4, RELOAD = 1.15, AIM_TIME = .16, MAX_HOLES = 40;
 const BODY_LAYER = 1;                  // drawn only in the mirror
 
 /* ---------- textures, painted in code ---------- */
@@ -53,7 +58,7 @@ function sunset(g, w, h) {
   g.lineTo(w, h); g.fill();
 }
 
-export function createGame(canvas, stick) {
+export function createGame(canvas, stick, onGear) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -120,6 +125,7 @@ export function createGame(canvas, stick) {
         -1.7, y, z + k + a, -1.7, y, z + k - a, .3, y, z + k - a + .7,
         -1.7, y, z + k + a, .3, y, z + k - a + .7, .3, y, z + k + a + .7], 3));
       const patch = new THREE.Mesh(g, glow);
+      patch.userData.skip = true; // bullets ignore it
       glow.side = THREE.DoubleSide;
       scene.add(patch);
     }
@@ -196,6 +202,8 @@ export function createGame(canvas, stick) {
     part(new THREE.SphereGeometry(.018, 12, 10), mat('#fff'), s * .043, .15, -.111, head);
     part(new THREE.SphereGeometry(.01, 10, 8), dark, s * .043, .15, -.125, head);
   }
+  const mount = new THREE.Group(); me.add(mount);
+  const bodyRifle = makeRifle(mat); bodyRifle.position.set(0, 0, -.26); mount.add(bodyRifle);
   me.traverse(o => o.layers.set(BODY_LAYER));
   scene.add(me);
 
@@ -206,7 +214,151 @@ export function createGame(canvas, stick) {
       g.fillStyle = s; g.fillRect(0, 0, 64, 64);
     }) }));
   blob.rotation.x = -Math.PI / 2;
+  blob.userData.skip = true;
   scene.add(blob);
+
+  /* ---------- the rifle in your hands, drawn on top so it never pokes into walls ---------- */
+  const handScene = new THREE.Scene();
+  const handCam = new THREE.PerspectiveCamera(55, 1, .01, 5);
+  handScene.add(new THREE.HemisphereLight('#ffe9d2', '#6b5a58', 2.6));
+  const key = new THREE.DirectionalLight('#ffd0a0', 2.2); key.position.set(-1, 2, 1); handScene.add(key);
+  const held = new THREE.Group(); handScene.add(held);
+  held.add(makeRifle(mat));
+  const glove = (hx, hy, hz, ex, ey, ez) => {
+    const from = new THREE.Vector3(hx, hy, hz), to = new THREE.Vector3(ex, ey, ez), dir = to.clone().sub(from);
+    part(new THREE.SphereGeometry(.043, 18, 14), dark, hx, hy, hz, held).scale.set(.85, .85, 1.2);
+    const arm = part(cap(.04, dir.length()), cloth, 0, 0, 0, held);
+    arm.position.copy(from).addScaledVector(dir, .6);
+    arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  };
+  glove(.004, -.06, .035, .17, -.3, .33);
+  glove(-.005, -.045, -.27, -.24, -.33, .1);
+
+  const flashMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, map: paint(128, 128, g => {
+    const s = g.createRadialGradient(64, 64, 2, 64, 64, 60);
+    s.addColorStop(0, '#fff'); s.addColorStop(.25, '#ffdf8a'); s.addColorStop(1, 'rgba(255,120,30,0)');
+    g.fillStyle = s; g.beginPath();
+    for (let i = 0; i < 16; i++) { const r = i % 2 ? 22 : 62, a = i * Math.PI / 8; g.lineTo(64 + r * Math.cos(a), 64 + r * Math.sin(a)); }
+    g.fill();
+  }) });
+  const flash = new THREE.Mesh(new THREE.PlaneGeometry(.3, .3), flashMat);
+  flash.position.z = MUZZLE; held.add(flash);
+  const flashLight = new THREE.PointLight('#ffc070', 0, 9, 1.6); scene.add(flashLight);
+
+  /* ---------- bullet holes ---------- */
+  const decal = (size, draw) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, map: paint(size, size, draw) });
+  const holeMat = decal(64, g => {
+    const s = g.createRadialGradient(32, 32, 6, 32, 32, 31);
+    s.addColorStop(0, '#050505'); s.addColorStop(.35, '#0b0909'); s.addColorStop(.45, 'rgba(190,180,165,.85)'); s.addColorStop(1, 'rgba(60,50,45,0)');
+    g.fillStyle = s; g.fillRect(0, 0, 64, 64);
+  });
+  const crackMat = decal(256, g => {
+    g.strokeStyle = 'rgba(240,250,250,.85)'; g.lineWidth = 1.6;
+    for (let i = 0; i < 15; i++) {
+      let a = i * Math.PI * 2 / 15 + rnd(-.15, .15), r = 6;
+      const end = rnd(60, 124);
+      g.beginPath(); g.moveTo(128, 128);
+      while (r < end) { r += rnd(10, 24); a += rnd(-.12, .12); g.lineTo(128 + r * Math.cos(a), 128 + r * Math.sin(a)); }
+      g.stroke();
+    }
+    g.fillStyle = '#0a0a0c'; g.beginPath(); g.arc(128, 128, 8, 0, 7); g.fill(); g.stroke();
+  });
+  const holeGeo = new THREE.PlaneGeometry(.055, .055), crackGeo = new THREE.PlaneGeometry(.5, .5);
+  const holes = [];
+  const puff = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, map: paint(64, 64, g => {
+    const s = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    s.addColorStop(0, 'rgba(235,220,200,.9)'); s.addColorStop(1, 'rgba(235,220,200,0)');
+    g.fillStyle = s; g.fillRect(0, 0, 64, 64);
+  }) }));
+  puff.userData.skip = true; scene.add(puff);
+  const ray = new THREE.Raycaster(), Z = new THREE.Vector3(0, 0, 1);
+
+  function punch() {
+    camera.updateMatrixWorld();
+    ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const hit = ray.intersectObjects(scene.children, true).find(h => h.object.isMesh && !h.object.userData.skip);
+    if (!hit) return;
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    if (n.dot(ray.ray.direction) > 0) n.negate();
+    const glass = hit.object === mirror;
+    const hole = new THREE.Mesh(glass ? crackGeo : holeGeo, glass ? crackMat : holeMat);
+    hole.position.copy(hit.point).addScaledVector(n, .004);
+    hole.quaternion.setFromUnitVectors(Z, n); hole.rotateZ(rnd(0, 6.28));
+    hole.userData.skip = true;
+    scene.add(hole); holes.push(hole);
+    if (holes.length > MAX_HOLES) scene.remove(holes.shift());
+    puff.position.copy(hit.point).addScaledVector(n, .06); puffAge = 0;
+  }
+
+  /* ---------- gear ---------- */
+  let equipped = false, scoped = false, looking = false;
+  let draw = 0, aim = 0, wait = 0, kick = 0, flashAge = 9, puffAge = 9, baseFov = 68;
+  const report = () => onGear({ equipped, scoped, looking });
+  const equip = (on = !equipped) => {
+    if (on === equipped) return;
+    equipped = on; scoped = false; draw = 0;
+    report();
+  };
+  const scope = () => { if (equipped) { scoped = !scoped; report(); } };
+  const shoot = () => {
+    if (!playing || !equipped || wait > 0 || draw < 1) return;
+    punch();
+    wait = RELOAD; kick = 1; flashAge = 0;
+    flash.rotation.z = rnd(0, 6.28);
+    gunshot(); boltClick(.42);
+  };
+
+  // Bend an arm so the hand lands on a point given in body space
+  const down = new THREE.Vector3(), goal = new THREE.Vector3();
+  function reach({ j, k }, x, y, z) {
+    const a = .29, b = .3;
+    goal.set(x, y, z).applyEuler(mount.rotation).add(mount.position).sub(j.position);
+    const d = Math.min(a + b - .005, goal.length());
+    const bend = Math.PI - Math.acos((a * a + b * b - d * d) / (2 * a * b));
+    k.rotation.x = bend;
+    down.set(0, -a - b * Math.cos(bend), -b * Math.sin(bend)).normalize();
+    j.quaternion.setFromUnitVectors(down, goal.normalize());
+  }
+
+  function updateGear(dt) {
+    wait = Math.max(0, wait - dt);
+    draw = Math.min(1, draw + dt / .3);
+    aim = Math.max(0, Math.min(1, aim + (scoped ? dt : -dt) / AIM_TIME));
+    kick *= Math.exp(-dt * 9);
+    flashAge += dt; puffAge += dt;
+    const eye = equipped && scoped && aim === 1;
+    if (eye !== looking) { looking = eye; report(); }
+
+    const fov = looking ? 2 * Math.atan(Math.tan(baseFov * Math.PI / 360) / ZOOM) * 180 / Math.PI : baseFov;
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    camera.rotation.x = Math.min(1.5, pitch + kick * (looking ? .02 : .045));
+
+    held.visible = equipped && !looking;
+    const bolt = wait > 0 ? Math.sin(Math.PI * Math.max(0, Math.min(1, (RELOAD - .3 - wait) / .65 + .15))) * (wait < RELOAD - .3 ? 1 : 0) : 0;
+    const up = 1 - (1 - draw) ** 3, still = calm.matches ? 0 : sway * (1 - aim);
+    const side = .15 * Math.min(1, .35 + camera.aspect * .55);
+    held.position.set(
+      side * (1 - aim) + Math.sin(step) * .007 * still,
+      -.15 + aim * .073 - (1 - up) * .35 + Math.abs(Math.cos(step)) * .007 * still - bolt * .02,
+      -.42 + aim * .12 + kick * .07);
+    held.rotation.set(kick * .09 - (1 - up) * .7 + bolt * .05, .045 * (1 - aim), bolt * .16);
+
+    const lit = flashAge < .05;
+    flash.visible = lit;
+    flashLight.intensity = lit ? 26 : 0;
+    flashLight.position.set(px - Math.sin(yaw) * .6, 1.6, pz - Math.cos(yaw) * .6);
+    puff.visible = puffAge < .4;
+    puff.scale.setScalar(.08 + puffAge * .7);
+    puff.material.opacity = Math.max(0, .8 * (1 - puffAge / .4));
+
+    bodyRifle.visible = equipped;
+    if (equipped) {
+      mount.position.set(.08, 1.38 + aim * .12, kick * .04);
+      mount.rotation.set(pitch + kick * .06, 0, 0);
+      reach(arms[1], .004, -.06, -.23);
+      reach(arms[0], -.005, -.045, -.42);
+    }
+  }
 
   /* ---------- input ---------- */
   const keys = new Set();
@@ -216,6 +368,7 @@ export function createGame(canvas, stick) {
   const MOVES = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
   const turn = (dx, dy, k) => {
+    if (looking) k /= ZOOM;
     yaw -= dx * k;
     pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * k));
   };
@@ -228,7 +381,9 @@ export function createGame(canvas, stick) {
   };
 
   addEventListener('keydown', e => {
-    if (!playing || !MOVES[e.code] || e.ctrlKey || e.metaKey) return;
+    if (!playing || e.ctrlKey || e.metaKey) return;
+    if (e.code === 'Digit1' && !e.repeat) { wakeSound(); equip(); }
+    if (!MOVES[e.code]) return;
     keys.add(e.code); e.preventDefault();
   });
   addEventListener('keyup', e => keys.delete(e.code));
@@ -237,7 +392,10 @@ export function createGame(canvas, stick) {
 
   canvas.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse') {
+      wakeSound();
       if (document.pointerLockElement !== canvas) lock();
+      else if (e.button === 0) shoot();
+      else if (e.button === 2) scope();
       return;
     }
     canvas.setPointerCapture(e.pointerId);
@@ -265,6 +423,7 @@ export function createGame(canvas, stick) {
       look.x = e.clientX; look.y = e.clientY;
     }
   });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
   const lift = e => {
     if (touch.look?.id === e.pointerId) touch.look = null;
     if (touch.move?.id === e.pointerId) {
@@ -284,15 +443,15 @@ export function createGame(canvas, stick) {
     for (const k of keys) { x += MOVES[k][0]; z += MOVES[k][1]; }
     const l = Math.hypot(x, z);
     if (l > 1) { x /= l; z /= l; }
-    const s = Math.sin(yaw), c = Math.cos(yaw);
-    const dx = (x * c + z * s) * SPEED * dt, dz = (z * c - x * s) * SPEED * dt;
+    const s = Math.sin(yaw), c = Math.cos(yaw), speed = SPEED * (scoped ? .5 : 1);
+    const dx = (x * c + z * s) * speed * dt, dz = (z * c - x * s) * speed * dt;
     if (free(px + dx, pz)) px += dx;
     if (free(px, pz + dz)) pz += dz;
 
     const pace = Math.min(1, l);
     sway += (pace - sway) * Math.min(1, dt * 10);
     step += dt * 9 * pace;
-    const bob = calm.matches ? 0 : Math.abs(Math.sin(step)) * .035 * sway;
+    const bob = calm.matches ? 0 : Math.abs(Math.sin(step)) * .035 * sway * (looking ? .15 : 1);
     camera.position.set(px, EYE + bob, pz);
     camera.rotation.set(pitch, yaw, 0);
 
@@ -304,6 +463,7 @@ export function createGame(canvas, stick) {
       legs[i].j.rotation.x = a * .55; legs[i].k.rotation.x = -Math.max(0, -a) * .8;
       arms[i].j.rotation.set(-a * .45, 0, side * .1); arms[i].k.rotation.x = .25 + sway * .3;
     });
+    updateGear(dt);
   }
 
   function resize() {
@@ -316,8 +476,10 @@ export function createGame(canvas, stick) {
     camera.aspect = w / h;
     // Upright phones get a taller view so the room doesn't feel like a tunnel
     const tall = 2 * Math.atan(Math.tan(.48) / camera.aspect) * 180 / Math.PI;
-    camera.fov = Math.max(68, Math.min(88, tall));
+    baseFov = Math.max(68, Math.min(88, tall));
     camera.updateProjectionMatrix();
+    handCam.aspect = camera.aspect;
+    handCam.updateProjectionMatrix();
   }
   const sizer = new ResizeObserver(resize);
   sizer.observe(canvas);
@@ -326,16 +488,29 @@ export function createGame(canvas, stick) {
     const dt = last ? Math.min(.05, (now - last) / 1000) : 0;
     last = now;
     update(dt);
+    renderer.autoClear = true;
     renderer.render(scene, camera);
+    if (!held.visible) return;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(handScene, handCam);
   }
 
   const spawn = () => {
     px = SPAWN.x; pz = SPAWN.z; yaw = SPAWN.yaw; pitch = -.06; step = sway = last = 0;
-    release();
+    equipped = scoped = looking = false;
+    aim = wait = kick = 0; flashAge = puffAge = 9;
+    scene.remove(...holes); holes.length = 0;
+    release(); report();
   };
 
   // Draw one frame behind the menu: the slow first-time work happens here, not on Play
-  spawn(); resize(); tick(0);
+  // (rifle, flash and bullet marks included, so the first shot doesn't stutter either)
+  spawn(); resize();
+  equipped = true; draw = 1; flashAge = puffAge = 0;
+  for (const m of [holeMat, crackMat]) { const h = new THREE.Mesh(holeGeo, m); h.position.set(0, 1.6, -1); scene.add(h); holes.push(h); }
+  tick(0);
+  spawn();
 
   return {
     start() {
@@ -348,6 +523,16 @@ export function createGame(canvas, stick) {
       playing = false;
       release();
       renderer.setAnimationLoop(null);
+    },
+    equip() { wakeSound(); equip(); },
+    scope,
+    // Holding the shoot button and dragging keeps aiming
+    shoot(e) {
+      wakeSound(); shoot();
+      if (e?.pointerType === 'touch' && !touch.look) {
+        canvas.setPointerCapture(e.pointerId);
+        touch.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      }
     },
   };
 }
