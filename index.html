@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sniper Elite</title>
-<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
+<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; The door rolls up onto a grassy field at sunset with trees and a fence that you can walk around. Bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -232,7 +232,7 @@ $('exit').addEventListener('click', () => {
 // Self-updating: when the website changes, reload, but never in the middle of a game
 if (/(\.github\.io|^localhost)$/.test(location.hostname)) {
   navigator.serviceWorker?.register('sw.js').catch(() => {});
-  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js'].map(async f => {
+  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js', 'outside.js'].map(async f => {
     const res = await fetch(f, { method: 'HEAD', cache: 'no-store' });
     if (!res.ok) throw new Error(res.status);
     return res.headers.get('etag') || res.headers.get('last-modified');

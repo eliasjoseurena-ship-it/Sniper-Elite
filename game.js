@@ -6,9 +6,11 @@ import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 import { makeRifle, MUZZLE } from './rifle.js';
 import { makeLegs } from './legs.js';
-import { gunshot, boltClick, wakeSound } from './sound.js';
+import { buildOutside, FIELD } from './outside.js';
+import { gunshot, boltClick, doorRumble, wakeSound } from './sound.js';
 
 const ROOM = { w: 6, d: 7, h: 3.6 };   // metres
+const DOOR = { w: 3, h: 2.5, wait: .6, time: 2.4 }; // rolls up shortly after you arrive
 const EYE = 1.65, RADIUS = 0.35, SPEED = 3.2;
 const SPAWN = { x: 0, z: .1, yaw: 0 }; // looking at the mirror
 const MIRROR = { w: 3.2, h: 2.5, y: 1.55 };
@@ -72,7 +74,7 @@ export function createGame(canvas, stick, onGear) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#1b1a22');
-  const camera = new THREE.PerspectiveCamera(70, 1, .05, 60);
+  const camera = new THREE.PerspectiveCamera(70, 1, .05, 230);
   camera.rotation.order = 'YXZ';
 
   const mat = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...more });
@@ -99,7 +101,9 @@ export function createGame(canvas, stick, onGear) {
     return mat(color, { map: t, bumpMap: b, bumpScale: 1.5, roughness: .6, metalness: .25 });
   };
   plane(W, H, metal(W, '#7f8f94'), 0, H / 2, -D / 2, 0, 0);
-  plane(W, H, metal(W, '#7f8f94'), 0, H / 2, D / 2, 0, Math.PI);
+  const jamb = (W - DOOR.w) / 2; // the front wall, with a gap for the door
+  for (const s of [-1, 1]) plane(jamb, H, metal(jamb, '#7f8f94'), s * (DOOR.w + jamb) / 2, H / 2, D / 2, 0, Math.PI);
+  plane(DOOR.w, H - DOOR.h, metal(DOOR.w, '#7f8f94'), 0, (H + DOOR.h) / 2, D / 2, 0, Math.PI);
   plane(D, H, metal(D, '#7f8f94'), -W / 2, H / 2, 0, 0, Math.PI / 2);
   plane(D, H, metal(D, '#7f8f94'), W / 2, H / 2, 0, 0, -Math.PI / 2);
   plane(W, D, metal(W, '#5c6468'), 0, H, 0, Math.PI / 2, 0);
@@ -112,8 +116,10 @@ export function createGame(canvas, stick, onGear) {
   const curb = mat('#5d5a58');
   for (const s of [-1, 1]) {
     box(.08, .3, D, curb, s * (W / 2 - .04), .15, 0);
-    box(W, .3, .08, curb, 0, .15, s * (D / 2 - .04));
+    box(jamb, .3, .08, curb, s * (DOOR.w + jamb) / 2, .15, D / 2 - .04);
   }
+
+  box(W, .3, .08, curb, 0, .15, -D / 2 + .04);
 
   /* ---------- sunset windows and the light they throw ---------- */
   const sky = new THREE.MeshBasicMaterial({ map: paint(256, 128, sunset) });
@@ -137,7 +143,7 @@ export function createGame(canvas, stick, onGear) {
   /* ---------- lamps ---------- */
   scene.add(new THREE.HemisphereLight('#ffe3cc', '#8d7a78', 2.5));
   const sun = new THREE.DirectionalLight('#ff9a5c', .7);
-  sun.position.set(-6, 4, -1);
+  sun.position.set(-6, 3, 6);
   scene.add(sun);
   const shade = mat('#2f6b45', { side: THREE.DoubleSide, roughness: .4 });
   const bulb = new THREE.MeshBasicMaterial({ color: '#fff1cf' });
@@ -156,9 +162,24 @@ export function createGame(canvas, stick, onGear) {
 
   /* ---------- roll-up door ---------- */
   const slat = mat('#b4553f', { roughness: .55, metalness: .2 });
-  for (let i = 0; i < 11; i++) box(3, .2, .06, slat, 0, .13 + i * .222, D / 2 - .06);
-  for (const x of [-1.59, 1.59]) box(.18, 2.5, .16, steel, x, 1.25, D / 2 - .08);
+  const slats = Array.from({ length: 11 }, (_, i) => box(DOOR.w, .2, .06, slat, 0, .13 + i * .222, D / 2 - .06));
+  let doorAge = 0, doorOpen = 0, rumbled = false;
+  const updateDoor = dt => {
+    if (doorOpen === 1 && slats[0].visible === false) return;
+    doorAge += dt;
+    if (doorAge > DOOR.wait && !rumbled) { rumbled = true; doorRumble(DOOR.time); }
+    const t = Math.max(0, Math.min(1, (doorAge - DOOR.wait) / DOOR.time));
+    doorOpen = t * t * (3 - 2 * t);
+    slats.forEach((s, i) => {
+      s.position.y = .13 + i * .222 + doorOpen * DOOR.h;
+      s.visible = s.position.y < DOOR.h + .06; // the rest is rolled up in the housing
+    });
+    renderer.shadowMap.needsUpdate = true;     // the lamp now shines out through the gap
+  };
+  for (const x of [-1.59, 1.59]) box(.18, 2.5, .34, steel, x, 1.25, D / 2 + .01);
   box(3.36, .3, .3, steel, 0, 2.6, D / 2 - .15);
+
+  const solids = buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel });
 
   /* ---------- mirror ---------- */
   const mz = -D / 2 + .14;
@@ -465,7 +486,12 @@ export function createGame(canvas, stick, onGear) {
   addEventListener('pointercancel', lift);
 
   /* ---------- movement ---------- */
-  const free = (x, z) => Math.abs(x) < W / 2 - RADIUS - .1 && Math.abs(z) < D / 2 - RADIUS - .2;
+  const free = (x, z) => x > FIELD.x0 + .5 && x < FIELD.x1 - .5 && z > FIELD.z0 + .5 && z < FIELD.z1 - .5 &&
+    !(doorOpen < .85 && Math.abs(x) < W / 2 && z > D / 2 - RADIUS - .2) && // shut until it's above your head
+    !solids.some(([x0, x1, z0, z1]) => {
+      const dx = x - Math.max(x0, Math.min(x, x1)), dz = z - Math.max(z0, Math.min(z, z1));
+      return dx * dx + dz * dz < RADIUS * RADIUS;
+    });
 
   // Keep the boot level with the floor, as far as an ankle bends
   const ankle = ({ j, k }) => Math.max(-.3, Math.min(.3, -(j.rotation.x + k.rotation.x)));
@@ -503,6 +529,9 @@ export function createGame(canvas, stick, onGear) {
       arms[i].j.rotation.set(-a * .45, 0, side * .1); arms[i].k.rotation.x = .25 + sway * .3;
     });
     updateGear(dt);
+    updateDoor(dt);
+    // Skip the reflection when the walls hide the mirror anyway
+    mirror.visible = pz < D / 2 || Math.abs(px) < DOOR.w / 2 + (pz - D / 2) * .5;
   }
 
   function resize() {
@@ -540,6 +569,8 @@ export function createGame(canvas, stick, onGear) {
     equipped = scoped = looking = false;
     aim = wait = kick = 0; flashAge = puffAge = 9;
     scene.remove(...holes); holes.length = 0;
+    doorAge = doorOpen = 0; rumbled = false;
+    slats.forEach(s => { s.visible = true; });
     release(); report();
   };
 
@@ -549,10 +580,12 @@ export function createGame(canvas, stick, onGear) {
   equipped = true; draw = 1; flashAge = puffAge = 0;
   for (const m of [holeMat, crackMat]) { const h = new THREE.Mesh(holeGeo, m); h.position.set(0, 1.6, -1); h.userData.age = 0; scene.add(h); holes.push(h); }
   tick(0);
+  yaw = Math.PI; tick(0); // and the view outside
   spawn();
 
   return {
     start() {
+      wakeSound();
       spawn();
       playing = true;
       tick(performance.now());

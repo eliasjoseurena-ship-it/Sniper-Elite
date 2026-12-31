@@ -37,6 +37,13 @@ export function gunshot() {
   o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .3);
 }
 
+export function doorRumble(length) {
+  if (!ctx || !noise) return;
+  const t = ctx.currentTime;
+  for (let i = 0; i < length / .11; i++) burst(t + i * .11, 'bandpass', 420 + (i % 3) * 90, 260, .22, .1); // slats rattling up
+  burst(t + length, 'lowpass', 900, 120, .5, .25);
+}
+
 export function boltClick(after) {
   if (!ctx || !noise) return;
   const t = ctx.currentTime + after;
