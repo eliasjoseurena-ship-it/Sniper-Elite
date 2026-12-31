@@ -1,6 +1,6 @@
 // First-person warehouse with a working mirror.
 // createGame(canvas, stick, onGear, onMove, onHurt, onKill) builds everything up front and returns
-// { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking }) reports changes;
+// { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking, sprinting }) reports changes;
 // onMove(x, z, yaw) says where you are, every frame; onHurt(out) that a bear got you
 // (out: you passed out and wake up in the warehouse); onKill() that you dropped a bear;
 // save() gives a small object that start(saved) picks up from; `looking` is true while the eye is at the scope.
@@ -15,7 +15,7 @@ import { gunshot, boltClick, doorRumble, wakeSound } from './sound.js';
 
 const ROOM = { w: 6, d: 7, h: 3.6 };   // metres
 const DOOR = { w: 3, h: 2.5, wait: .6, time: 2.4 }; // rolls up shortly after you arrive
-const EYE = 1.65, RADIUS = 0.35, SPEED = 3.2;
+const EYE = 1.65, RADIUS = 0.35, SPEED = 3.2, SPRINT = 2; // twice as fast
 const SPAWN = { x: 0, z: .1, yaw: 0 }; // looking at the mirror
 const MIRROR = { w: 3.2, h: 2.5, y: 1.55 };
 const ZOOM = 4, RELOAD = 1.15, AIM_TIME = .16, MAX_HOLES = 40;
@@ -306,6 +306,16 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     }
     g.fillStyle = '#0a0a0c'; g.beginPath(); g.arc(128, 128, 8, 0, 7); g.fill(); g.stroke();
   });
+  const woundMat = decal(64, g => {
+    g.translate(32, 32);
+    g.fillStyle = 'rgba(150,10,14,.9)'; g.beginPath(); // ragged red edge, dark in the middle
+    for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, r = i % 2 ? rnd(24, 31) : rnd(15, 20); g.lineTo(r * Math.cos(a), r * Math.sin(a)); }
+    g.fill();
+    const s = g.createRadialGradient(0, 0, 3, 0, 0, 15);
+    s.addColorStop(0, '#1c0203'); s.addColorStop(.6, '#4a0507'); s.addColorStop(1, 'rgba(150,10,14,0)');
+    g.fillStyle = s; g.fillRect(-16, -16, 32, 32);
+  });
+  const woundGeo = new THREE.PlaneGeometry(.15, .15);
   const holeGeo = new THREE.PlaneGeometry(.055, .055), crackGeo = new THREE.PlaneGeometry(.5, .5);
   const holes = [];
   const puff = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, map: paint(64, 64, g => {
@@ -317,29 +327,52 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   const blood = makeBlood(scene, paint);
   const ray = new THREE.Raycaster(), Z = new THREE.Vector3(0, 0, 1);
 
+  const back = new THREE.Raycaster();
+  const keep = hole => {
+    hole.userData.skip = true; hole.userData.age = 0; holes.push(hole);
+    if (holes.length > MAX_HOLES) holes.shift().removeFromParent();
+  };
+  // A red hole that sits on the part it hit, so it moves with the bear
+  const wound = ({ object, point, face }) => {
+    const hole = new THREE.Mesh(woundGeo, woundMat);
+    hole.position.copy(object.worldToLocal(point.clone())).addScaledVector(face.normal, .012);
+    hole.quaternion.setFromUnitVectors(Z, face.normal); hole.rotateZ(rnd(0, 6.28));
+    object.add(hole); keep(hole);
+  };
+
   function punch() {
     camera.updateMatrixWorld();
     ray.setFromCamera(new THREE.Vector2(0, 0), camera);
-    const hit = ray.intersectObjects(scene.children, true).find(h => h.object.isMesh && !h.object.userData.skip);
-    if (!hit) return;
-    if (hit.object.userData.bear) { // blood, no hole
-      bears.shot(hit.object, { x: px, z: pz });
-      blood.spray(hit.point, ray.ray.direction, hit.object.userData.part === 'head');
-      return;
+    const dir = ray.ray.direction.clone();
+    const all = ray.intersectObjects(scene.children, true).filter(h => h.object.isMesh && !h.object.userData.skip);
+    // The bullet goes in one side of a bear, out the other, and on to whatever is behind
+    const struck = new Set();
+    let hit;
+    for (const h of all) {
+      const bear = h.object.userData.bear;
+      if (!bear) { hit = h; break; }
+      if (struck.has(bear)) continue;
+      struck.add(bear);
+      const head = h.object.userData.part === 'head';
+      back.set(h.point.clone().addScaledVector(dir, 6), dir.clone().negate());
+      const out = back.intersectObject(bear.root, true).find(o => o.object.userData.bear);
+      wound(h);
+      if (out) { wound(out); blood.spray(out.point, back.ray.direction, head); }
+      blood.spray(h.point, dir, head);
+      bears.shot(h.object, { x: px, z: pz });
     }
+    if (!hit) return;
     const n = hit.face.normal.clone();
     if (hit.instanceId !== undefined) { // one of many copies: allow for its own turn and size
       const m = new THREE.Matrix4(); hit.object.getMatrixAt(hit.instanceId, m); n.transformDirection(m);
     }
     n.transformDirection(hit.object.matrixWorld);
-    if (n.dot(ray.ray.direction) > 0) n.negate();
+    if (n.dot(dir) > 0) n.negate();
     const glass = hit.object === mirror;
     const hole = new THREE.Mesh(glass ? crackGeo : holeGeo, glass ? crackMat : holeMat);
     hole.position.copy(hit.point).addScaledVector(n, .004);
     hole.quaternion.setFromUnitVectors(Z, n); hole.rotateZ(rnd(0, 6.28));
-    hole.userData.skip = true; hole.userData.age = 0;
-    scene.add(hole); holes.push(hole);
-    if (holes.length > MAX_HOLES) scene.remove(holes.shift());
+    scene.add(hole); keep(hole);
     puff.position.copy(hit.point).addScaledVector(n, .06); puffAge = 0;
   }
 
@@ -364,15 +397,20 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   };
 
   /* ---------- gear ---------- */
-  let equipped = false, scoped = false, looking = false;
+  let equipped = false, scoped = false, looking = false, sprinting = false;
   let draw = 0, aim = 0, wait = 0, kick = 0, flashAge = 9, puffAge = 9, baseFov = 68;
-  const report = () => onGear({ equipped, scoped, looking });
+  const report = () => onGear({ equipped, scoped, looking, sprinting });
   const equip = (on = !equipped) => {
     if (on === equipped) return;
     equipped = on; scoped = false; draw = 0;
     report();
   };
-  const scope = () => { if (equipped) { scoped = !scoped; report(); } };
+  const scope = () => { if (equipped) { scoped = !scoped; if (scoped) sprinting = false; report(); } };
+  const sprint = (on = !sprinting) => {
+    if (!playing || on === sprinting) return;
+    sprinting = on; if (on) scoped = false;
+    report();
+  };
   const shoot = () => {
     if (!playing || asleep || !equipped || wait > 0 || draw < 1) return;
     punch();
@@ -404,7 +442,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
       h.userData.age += dt;
       h.scale.setScalar(Math.max(.001, Math.min(1, 1 - (h.userData.age - HEAL_AT) / HEAL_TIME)));
     }
-    while (holes[0]?.userData.age > HEAL_AT + HEAL_TIME) scene.remove(holes.shift()); // oldest first
+    while (holes[0]?.userData.age > HEAL_AT + HEAL_TIME) holes.shift().removeFromParent(); // oldest first
     const eye = equipped && scoped && aim === 1;
     if (eye !== looking) { looking = eye; report(); }
 
@@ -467,10 +505,11 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   addEventListener('keydown', e => {
     if (!playing || e.ctrlKey || e.metaKey) return;
     if (e.code === 'Digit1' && !e.repeat) { wakeSound(); equip(); }
+    if (e.key === 'Shift' && !e.repeat) sprint(true);
     if (!MOVES[e.code]) return;
     keys.add(e.code); e.preventDefault();
   });
-  addEventListener('keyup', e => keys.delete(e.code));
+  addEventListener('keyup', e => { keys.delete(e.code); if (e.key === 'Shift') sprint(false); });
   addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => { last = 0; });
 
@@ -537,7 +576,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     for (const k of keys) { x += MOVES[k][0]; z += MOVES[k][1]; }
     const l = Math.hypot(x, z);
     if (l > 1) { x /= l; z /= l; }
-    const s = Math.sin(yaw), c = Math.cos(yaw), speed = SPEED * (scoped ? .5 : 1);
+    const s = Math.sin(yaw), c = Math.cos(yaw), speed = SPEED * (scoped ? .5 : sprinting ? SPRINT : 1);
     const dx = (x * c + z * s) * speed * dt, dz = (z * c - x * s) * speed * dt;
     if (asleep) x = z = 0;
     if (!asleep && free(px + dx, pz)) px += dx;
@@ -545,8 +584,8 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
 
     const pace = Math.min(1, l);
     sway += (pace - sway) * Math.min(1, dt * 10);
-    step += dt * 9 * pace;
-    const bob = calm.matches ? 0 : Math.abs(Math.sin(step)) * .035 * sway * (looking ? .15 : 1);
+    step += dt * 9 * pace * (sprinting ? 1.5 : 1);
+    const bob = calm.matches ? 0 : Math.abs(Math.sin(step)) * (sprinting ? .055 : .035) * sway * (looking ? .15 : 1);
     camera.position.set(px, EYE + bob, pz);
     camera.rotation.set(pitch, yaw, 0);
 
@@ -569,7 +608,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     updateDoor(dt);
     updateWorld(px, pz);
     blood.update(dt);
-    bears.update(dt, { x: px, z: pz, pace: Math.min(1, l) * (scoped ? .4 : 1) });
+    bears.update(dt, { x: px, z: pz, pace: Math.min(1, l) * (scoped ? .4 : sprinting ? 1.8 : 1) }); // running is loud
     updateHurt(dt);
     onMove(px, pz, yaw);
     // Skip the reflection when the walls hide the mirror anyway
@@ -608,9 +647,9 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
 
   const spawn = () => {
     px = SPAWN.x; pz = SPAWN.z; yaw = SPAWN.yaw; pitch = -.06; step = sway = last = 0;
-    equipped = scoped = looking = false;
+    equipped = scoped = looking = sprinting = false;
     aim = wait = kick = 0; flashAge = puffAge = 9; blood.clear();
-    scene.remove(...holes); holes.length = 0;
+    holes.forEach(h => h.removeFromParent()); holes.length = 0;
     wounds = asleep = shove = 0; bears.reset();
     doorAge = doorOpen = 0; rumbled = false;
     slats.forEach(s => { s.visible = true; });
@@ -637,7 +676,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   spawn(); resize();
   equipped = true; draw = 1; flashAge = puffAge = 0;
   blood.spray(new THREE.Vector3(0, 1.6, -1), new THREE.Vector3(0, 0, -1));
-  for (const m of [holeMat, crackMat]) { const h = new THREE.Mesh(holeGeo, m); h.position.set(0, 1.6, -1); h.userData.age = 0; scene.add(h); holes.push(h); }
+  for (const m of [holeMat, crackMat, woundMat]) { const h = new THREE.Mesh(holeGeo, m); h.position.set(0, 1.6, -1); h.userData.age = 0; scene.add(h); holes.push(h); }
   tick(0);
   yaw = Math.PI; tick(0); // and the views outside
   yaw = Math.PI / 2; tick(0);
@@ -666,6 +705,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
       renderer.setAnimationLoop(on ? null : tick);
     },
     equip() { wakeSound(); equip(); },
+    sprint() { sprint(); },
     // Holding either button and dragging keeps aiming
     scope(e) { scope(); if (e?.pointerType === 'touch') trackLook(e); },
     shoot(e) {

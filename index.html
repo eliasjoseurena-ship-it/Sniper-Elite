@@ -68,7 +68,8 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #acts{position:absolute;right:calc(18px + var(--r));bottom:calc(18px + var(--b));display:flex;flex-direction:column;align-items:center;gap:14px}
 #hud #acts button{width:78px;height:78px;border-radius:50%}
 #hud #shoot{width:92px;height:92px;background:#c23a2ecc}
-@media(min-width:560px){#acts{flex-direction:row;align-items:flex-end}}
+#hud #sprint{position:absolute;right:calc(18px + var(--r));bottom:calc(202px + var(--b));width:78px;height:78px;border-radius:50%}
+@media(min-width:560px){#acts{flex-direction:row;align-items:flex-end}#hud #sprint{bottom:calc(110px + var(--b))}}
 #ouch{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 35%,#8f1414cc)}
 #ouch.hit{animation:hit 1.3s ease-out}
 #ouch.out{background:#0a0506;animation:out 3.4s ease-in-out}
@@ -124,6 +125,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <div id="dot" hidden></div>
 <div id="hud">
 <button id="slot" type="button" aria-label="Sniper rifle" aria-pressed="false"><b>1</b><svg viewBox="0 0 120 40" aria-hidden="true"><path fill="#fff3df" d="M2 20L28 17 34 14H70L74 17H108V15H118V21H108V19.500L74 20 70 24H54L52 30H45V24H39L34 34H27L29 24 4 33zM36 5H44L47 7H60L64 4H73V12H64L60 10H47L44 12H36zM49 10h3v4h-3zM58 10h3v4h-3z"/></svg></button>
+<button id="sprint" type="button" aria-pressed="false">Sprint</button>
 <div id="acts" hidden><button id="scope" type="button" aria-pressed="false">Scope</button><button id="shoot" type="button">Shoot</button></div>
 </div>
 <button id="exit" type="button">Menu</button>
@@ -189,7 +191,8 @@ const follow = (x, z, yaw) => {
   const [a, b] = spotOnMap(x, z), k = mapSize / 752; // the corner map shows 24 to 776
   $('dart').style.transform = `translate(${(a - 24) * k}px,${(b - 24) * k}px) rotate(${heading(yaw)}deg)`;
 };
-const showGear = ({ equipped, scoped, looking }) => {
+const showGear = ({ equipped, scoped, looking, sprinting }) => {
+  $('sprint').ariaPressed = sprinting;
   $('slot').ariaPressed = equipped; $('scope').ariaPressed = scoped;
   $('acts').hidden = !equipped;
   $('dot').hidden = !equipped || looking;
@@ -216,7 +219,7 @@ const say = (text, ms) => {
 };
 const controls = () => {
   if (touch) say('Drag on the left to walk, on the right to look', TIP);
-  else if (document.pointerLockElement === view) say('WASD to walk, mouse to look, Esc to free the mouse', TIP);
+  else if (document.pointerLockElement === view) say('WASD to walk, Shift to sprint, mouse to look, Esc to free the mouse', TIP);
   else say('Click to look around with the mouse. WASD to walk', TIP);
 };
 
@@ -267,7 +270,7 @@ addEventListener('keydown', e => {
   else if (e.code === 'Escape') openMap(false);
 });
 // Act on touch-down: phones send no click while another finger is on the screen
-for (const [id, act] of [['slot', 'equip'], ['scope', 'scope'], ['shoot', 'shoot']]) {
+for (const [id, act] of [['slot', 'equip'], ['scope', 'scope'], ['shoot', 'shoot'], ['sprint', 'sprint']]) {
   $(id).addEventListener('pointerdown', e => { if (e.button === 0) game?.[act](e); });
   $(id).addEventListener('click', e => { if (e.detail === 0) game?.[act](); }); // keyboard
 }
@@ -281,13 +284,19 @@ setInterval(saveGame, 2000);
 addEventListener('pagehide', saveGame);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
 navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear it
-$('exit').addEventListener('click', () => {
+const leave = () => {
+  if (box.hidden) return;
   saveGame(); started = false;
   game?.stop();
   if (document.pointerLockElement) document.exitPointerLock();
   box.hidden = true; menu.hidden = false;
   if (stale) location.reload();
   $('play').focus({ preventScroll: true });
+};
+$('exit').addEventListener('click', leave);
+// Phones sometimes skip the click right after a swipe, so go by the finger lifting off the button
+$('exit').addEventListener('pointerup', e => {
+  if (e.pointerType !== 'mouse' && document.elementFromPoint(e.clientX, e.clientY) === $('exit')) leave();
 });
 // Self-updating: when the website changes, reload, but never in the middle of a game
 if (/(\.github\.io|^localhost)$/.test(location.hostname)) {
