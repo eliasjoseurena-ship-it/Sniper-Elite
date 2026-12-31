@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 import { makeRifle, MUZZLE } from './rifle.js';
+import { makeLegs } from './legs.js';
 import { gunshot, boltClick, wakeSound } from './sound.js';
 
 const ROOM = { w: 6, d: 7, h: 3.6 };   // metres
@@ -174,11 +175,10 @@ export function createGame(canvas, stick, onGear) {
 
   /* ---------- the player, seen only in the mirror ---------- */
   const me = new THREE.Group();
-  const cloth = mat('#56613c'), trousers = mat('#4a4538'), dark = mat('#25242a'), skin = mat('#c98f6b'), scarf = mat('#8a7a55');
+  const cloth = mat('#56613c'), dark = mat('#25242a'), skin = mat('#c98f6b'), scarf = mat('#8a7a55');
   const part = (geo, m, x, y, z, parent = me) => { const o = add(geo, m, x, y, z, parent); o.castShadow = false; return o; };
   const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 6, 16);
   const torso = part(cap(.19, .34), cloth, 0, 1.15, 0); torso.scale.set(1.12, 1, .72);
-  part(new THREE.CylinderGeometry(.2, .2, .07, 20), dark, 0, .92, 0).scale.set(1.02, 1, .74);
   const vest = part(new THREE.BoxGeometry(.34, .34, .3), mat('#3d452c'), 0, 1.2, 0);
   for (const x of [-.1, .02, .14]) part(new THREE.BoxGeometry(.09, .12, .05), scarf, x - .02, -.07, -.17, vest);
   const limb = (x, y, top, low, r, m, end) => {
@@ -189,9 +189,9 @@ export function createGame(canvas, stick, onGear) {
     end(k, low);
     return { j, k };
   };
-  const boot = (k, l) => part(new THREE.BoxGeometry(.12, .11, .27), dark, 0, -l - .015, -.05, k);
   const hand = (k, l) => part(new THREE.SphereGeometry(.055, 14, 10), dark, 0, -l - .03, 0, k);
-  const legs = [-1, 1].map(s => limb(s * .1, .9, .41, .4, .085, trousers, boot));
+  const { hips, legs } = makeLegs(mat);
+  me.add(hips, ...legs.map(l => l.j));
   const arms = [-1, 1].map(s => limb(s * .265, 1.4, .29, .27, .06, cloth, hand));
   const head = new THREE.Group(); head.position.y = 1.52; me.add(head);
   part(new THREE.CylinderGeometry(.085, .11, .13, 18), scarf, 0, -.02, 0, head);
@@ -209,19 +209,17 @@ export function createGame(canvas, stick, onGear) {
   me.traverse(o => o.layers.set(BODY_LAYER));
   scene.add(me);
 
-  // Your own legs when you look down: a copy set slightly back, without the chest and
-  // head that would block the view. The mirror keeps showing the full body instead.
+  // Your own legs when you look down: the same ones the mirror shows. Nothing above them is
+  // drawn; instead the thighs carry on back out of sight, so no belly blocks the view.
   const own = new THREE.Group(), lower = new THREE.Group();
-  lower.position.z = .06; own.add(lower);
-  const ownLegs = legs.map(({ j, k }, i) => {
-    const copy = j.clone(), side = i ? 1 : -1;
-    copy.position.x = side * .12;
-    copy.rotation.set(0, -side * .14, side * .05); // toes and feet slightly apart
-    lower.add(copy);
-    return { j: copy, k: copy.children[j.children.indexOf(k)] };
+  lower.position.z = .1; own.add(lower);
+  const mine = makeLegs(mat), ownLegs = mine.legs;
+  lower.add(...ownLegs.map(l => l.j));
+  ownLegs.forEach(({ j }, i) => {
+    j.rotation.y = i ? -.13 : .16;
+    const back = part(mine.sleeve, mine.cloth, j.position.x * 1.04, .935, .24, lower);
+    back.rotation.x = 1.4;
   });
-  part(new THREE.SphereGeometry(.2, 28, 18), cloth, 0, .93, .19, lower).scale.set(1.15, .5, .78);
-  part(new THREE.CylinderGeometry(.2, .2, .06, 28), dark, 0, .9, .17, lower).scale.set(1.16, 1, .84);
   own.traverse(o => o.layers.set(OWN_LAYER));
   camera.layers.enable(OWN_LAYER);
   scene.add(own);
@@ -394,7 +392,7 @@ export function createGame(canvas, stick, onGear) {
   const turn = (dx, dy, k) => {
     if (looking) k /= 2; // steadier through the scope, but still quick enough for a thumb
     yaw -= dx * k;
-    pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * k));
+    pitch = Math.max(-1.25, Math.min(1.45, pitch - dy * k));
   };
   const lock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* dragging still works */ } };
   const letGo = () => {
@@ -469,6 +467,9 @@ export function createGame(canvas, stick, onGear) {
   /* ---------- movement ---------- */
   const free = (x, z) => Math.abs(x) < W / 2 - RADIUS - .1 && Math.abs(z) < D / 2 - RADIUS - .2;
 
+  // Keep the boot level with the floor, as far as an ankle bends
+  const ankle = ({ j, k }) => Math.max(-.3, Math.min(.3, -(j.rotation.x + k.rotation.x)));
+
   function update(dt) {
     let x = touch.x, z = touch.y;
     for (const k of keys) { x += MOVES[k][0]; z += MOVES[k][1]; }
@@ -493,8 +494,12 @@ export function createGame(canvas, stick, onGear) {
     [-1, 1].forEach((side, i) => {
       const a = Math.sin(step) * side * sway;
       legs[i].j.rotation.x = a * .55; legs[i].k.rotation.x = -Math.max(0, -a) * .8;
-      // Knees a little forward, so they stay in sight
-      ownLegs[i].j.rotation.x = legs[i].j.rotation.x + .3; ownLegs[i].k.rotation.x = legs[i].k.rotation.x - .22;
+      legs[i].f.rotation.x = ankle(legs[i]);
+      // Relaxed stance with one foot ahead of the other
+      const o = ownLegs[i], lead = i ? .28 : .44;
+      o.j.rotation.x = legs[i].j.rotation.x + lead;
+      o.k.rotation.x = legs[i].k.rotation.x - lead * .7;
+      o.f.rotation.x = ankle(o);
       arms[i].j.rotation.set(-a * .45, 0, side * .1); arms[i].k.rotation.x = .25 + sway * .3;
     });
     updateGear(dt);
