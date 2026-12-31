@@ -13,6 +13,7 @@ const SPAWN = { x: 0, z: .1, yaw: 0 }; // looking at the mirror
 const MIRROR = { w: 3.2, h: 2.5, y: 1.55 };
 const ZOOM = 4, RELOAD = 1.15, AIM_TIME = .16, MAX_HOLES = 40;
 const HEAL_AT = 3.7, HEAL_TIME = .6; // seconds: bullet holes shrink shut around the 4 second mark
+const OWN_LAYER = 2;                   // drawn only through your own eyes
 const BODY_LAYER = 1;                  // drawn only in the mirror
 
 /* ---------- textures, painted in code ---------- */
@@ -207,6 +208,23 @@ export function createGame(canvas, stick, onGear) {
   const bodyRifle = makeRifle(mat); bodyRifle.position.set(0, 0, -.26); mount.add(bodyRifle);
   me.traverse(o => o.layers.set(BODY_LAYER));
   scene.add(me);
+
+  // Your own legs when you look down: a copy set slightly back, without the chest and
+  // head that would block the view. The mirror keeps showing the full body instead.
+  const own = new THREE.Group(), lower = new THREE.Group();
+  lower.position.z = .06; own.add(lower);
+  const ownLegs = legs.map(({ j, k }, i) => {
+    const copy = j.clone(), side = i ? 1 : -1;
+    copy.position.x = side * .12;
+    copy.rotation.set(0, -side * .14, side * .05); // toes and feet slightly apart
+    lower.add(copy);
+    return { j: copy, k: copy.children[j.children.indexOf(k)] };
+  });
+  part(new THREE.SphereGeometry(.2, 28, 18), cloth, 0, .93, .19, lower).scale.set(1.15, .5, .78);
+  part(new THREE.CylinderGeometry(.2, .2, .06, 28), dark, 0, .9, .17, lower).scale.set(1.16, 1, .84);
+  own.traverse(o => o.layers.set(OWN_LAYER));
+  camera.layers.enable(OWN_LAYER);
+  scene.add(own);
 
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({
     transparent: true, depthWrite: false, map: paint(64, 64, (g) => {
@@ -469,11 +487,14 @@ export function createGame(canvas, stick, onGear) {
     camera.rotation.set(pitch, yaw, 0);
 
     me.position.set(px, 0, pz); me.rotation.y = yaw;
+    own.position.copy(me.position); own.rotation.y = yaw;
     blob.position.set(px, .02, pz);
     head.rotation.x = pitch * .6;
     [-1, 1].forEach((side, i) => {
       const a = Math.sin(step) * side * sway;
       legs[i].j.rotation.x = a * .55; legs[i].k.rotation.x = -Math.max(0, -a) * .8;
+      // Knees a little forward, so they stay in sight
+      ownLegs[i].j.rotation.x = legs[i].j.rotation.x + .3; ownLegs[i].k.rotation.x = legs[i].k.rotation.x - .22;
       arms[i].j.rotation.set(-a * .45, 0, side * .1); arms[i].k.rotation.x = .25 + sway * .3;
     });
     updateGear(dt);
