@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sniper Elite</title>
-<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; bullet holes stay. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
+<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -49,7 +49,8 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #legend small{display:block;margin:0 0 14px;font-size:14px;color:#e2f3f5}
 #shut{font-size:22px;min-height:48px}
 @media(max-aspect-ratio:1/1){#map{flex-direction:column}#isle{width:100%;height:auto;max-height:62%}#legend{flex:none;width:100%;max-width:420px;text-align:center}#about{min-height:5em}}
-#hint{position:absolute;left:50%;top:calc(76px + var(--t));transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:8px 14px;border-radius:6px;background:#1b1a22cc;font:16px/1.4 system-ui,sans-serif;text-align:center;pointer-events:none}
+#hint{position:absolute;left:50%;top:calc(76px + var(--t));transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:8px 14px;border-radius:6px;background:#1b1a22cc;font:16px/1.4 system-ui,sans-serif;text-align:center;pointer-events:none;transition:opacity .6s}
+#hint.fade{opacity:0}
 #stick{display:none;position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border:3px solid #fff3df99;border-radius:50%;background:#1b1a2255;pointer-events:none}
 #stick.on{display:block}
 #stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#fff3dfcc}
@@ -148,7 +149,7 @@ const showGear = ({ equipped, scoped, looking }) => {
   $('dot').hidden = !equipped || looking;
   $('lens').hidden = !looking;
   box.classList.toggle('looking', looking);
-  if (equipped && !armed && !touch) say('Click to shoot, right-click to scope, 1 to put it away', 6000);
+  if (equipped && !armed && !touch) say('Click to shoot, right-click to scope, 1 to put it away', TIP);
   armed = equipped;
 };
 const ready = import('./game.js').then(async ({ createGame }) => {
@@ -157,19 +158,26 @@ const ready = import('./game.js').then(async ({ createGame }) => {
 });
 ready.catch(() => {});
 
+const TIP = 2500; // how long tips stay before fading
 const say = (text, ms) => {
   clearTimeout(timer);
   hint.textContent = text; hint.hidden = !text;
-  if (ms) timer = setTimeout(() => { hint.hidden = true; }, ms);
+  hint.classList.remove('fade');
+  if (ms) timer = setTimeout(() => {
+    hint.classList.add('fade');
+    timer = setTimeout(() => { hint.hidden = true; }, 600);
+  }, ms);
 };
 const controls = () => {
-  if (touch) say('Drag on the left to walk, on the right to look', 6000);
-  else if (document.pointerLockElement === view) say('WASD to walk, mouse to look, Esc to free the mouse', 6000);
-  else say('Click to look around with the mouse. WASD to walk');
+  if (touch) say('Drag on the left to walk, on the right to look', TIP);
+  else if (document.pointerLockElement === view) say('WASD to walk, mouse to look, Esc to free the mouse', TIP);
+  else say('Click to look around with the mouse. WASD to walk', TIP);
 };
 
-$('play').addEventListener('click', async e => {
-  if (e.pointerType) touch = e.pointerType !== 'mouse';
+// Go by the press itself: iPhones can report the click that follows a tap as a mouse
+addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; }, true);
+
+$('play').addEventListener('click', async () => {
   menu.hidden = true; box.hidden = false;
   if (!game) say('Loading the warehouse');
   if (!touch) try { view.requestPointerLock?.()?.catch?.(() => {}); } catch { /* click the view instead */ }

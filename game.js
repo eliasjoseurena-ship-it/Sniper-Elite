@@ -12,6 +12,7 @@ const EYE = 1.65, RADIUS = 0.35, SPEED = 3.2;
 const SPAWN = { x: 0, z: .1, yaw: 0 }; // looking at the mirror
 const MIRROR = { w: 3.2, h: 2.5, y: 1.55 };
 const ZOOM = 4, RELOAD = 1.15, AIM_TIME = .16, MAX_HOLES = 40;
+const HEAL_AT = 3.7, HEAL_TIME = .6; // seconds: bullet holes shrink shut around the 4 second mark
 const BODY_LAYER = 1;                  // drawn only in the mirror
 
 /* ---------- textures, painted in code ---------- */
@@ -284,7 +285,7 @@ export function createGame(canvas, stick, onGear) {
     const hole = new THREE.Mesh(glass ? crackGeo : holeGeo, glass ? crackMat : holeMat);
     hole.position.copy(hit.point).addScaledVector(n, .004);
     hole.quaternion.setFromUnitVectors(Z, n); hole.rotateZ(rnd(0, 6.28));
-    hole.userData.skip = true;
+    hole.userData.skip = true; hole.userData.age = 0;
     scene.add(hole); holes.push(hole);
     if (holes.length > MAX_HOLES) scene.remove(holes.shift());
     puff.position.copy(hit.point).addScaledVector(n, .06); puffAge = 0;
@@ -326,6 +327,11 @@ export function createGame(canvas, stick, onGear) {
     aim = Math.max(0, Math.min(1, aim + (scoped ? dt : -dt) / AIM_TIME));
     kick *= Math.exp(-dt * 9);
     flashAge += dt; puffAge += dt;
+    for (const h of holes) {
+      h.userData.age += dt;
+      h.scale.setScalar(Math.max(.001, Math.min(1, 1 - (h.userData.age - HEAL_AT) / HEAL_TIME)));
+    }
+    while (holes[0]?.userData.age > HEAL_AT + HEAL_TIME) scene.remove(holes.shift()); // oldest first
     const eye = equipped && scoped && aim === 1;
     if (eye !== looking) { looking = eye; report(); }
 
@@ -515,7 +521,7 @@ export function createGame(canvas, stick, onGear) {
   // (rifle, flash and bullet marks included, so the first shot doesn't stutter either)
   spawn(); resize();
   equipped = true; draw = 1; flashAge = puffAge = 0;
-  for (const m of [holeMat, crackMat]) { const h = new THREE.Mesh(holeGeo, m); h.position.set(0, 1.6, -1); scene.add(h); holes.push(h); }
+  for (const m of [holeMat, crackMat]) { const h = new THREE.Mesh(holeGeo, m); h.position.set(0, 1.6, -1); h.userData.age = 0; scene.add(h); holes.push(h); }
   tick(0);
   spawn();
 
