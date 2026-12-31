@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 
-const ROOM = { w: 10, d: 14, h: 5 };   // metres
+const ROOM = { w: 6, d: 7, h: 3.6 };   // metres
 const EYE = 1.65, RADIUS = 0.35, SPEED = 3.2;
-const SPAWN = { x: 0, z: -3.4, yaw: 0 }; // looking at the mirror
+const SPAWN = { x: 0, z: .1, yaw: 0 }; // looking at the mirror
 const MIRROR = { w: 3.2, h: 2.5, y: 1.55 };
 const BODY_LAYER = 1;                  // drawn only in the mirror
 
@@ -43,22 +43,6 @@ function ribs(g, w, h) {
   s.addColorStop(.75, '#a2a2a2'); s.addColorStop(1, '#a2a2a2');
   g.fillStyle = s; g.fillRect(0, 0, w, h);
 }
-function planks(g, w, h) {
-  for (let i = 0; i < 5; i++) {
-    const y = i * h / 5;
-    g.fillStyle = ['#a5774a', '#97693f', '#ad8052', '#9c7046', '#a87a4c'][i];
-    g.fillRect(0, y, w, h / 5);
-    for (let k = 0; k < 22; k++) {
-      g.fillStyle = 'rgba(60,32,14,.16)';
-      g.fillRect(rnd(-60, w), y + rnd(0, h / 5), rnd(40, 200), 1.5);
-    }
-    g.fillStyle = '#3d2614'; g.fillRect(0, y, w, 4);
-  }
-  g.strokeStyle = '#7b5330'; g.lineWidth = 44; g.strokeRect(22, 22, w - 44, h - 44);
-  g.strokeStyle = '#3d2614'; g.lineWidth = 3; g.strokeRect(45, 45, w - 90, h - 90);
-  g.fillStyle = '#2b2422';
-  for (const x of [22, w - 22]) for (const y of [22, h - 22]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
-}
 function sunset(g, w, h) {
   const s = g.createLinearGradient(0, 0, 0, h);
   s.addColorStop(0, '#a94e4b'); s.addColorStop(1, '#ffc07a');
@@ -84,7 +68,6 @@ export function createGame(canvas, stick) {
   camera.rotation.order = 'YXZ';
 
   const mat = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...more });
-  const solids = []; // boxes the player can't walk through
   const add = (geo, m, x, y, z, parent = scene) => {
     const o = new THREE.Mesh(geo, m);
     o.position.set(x, y, z);
@@ -93,7 +76,6 @@ export function createGame(canvas, stick) {
     return o;
   };
   const box = (w, h, d, m, x, y, z, parent) => add(new THREE.BoxGeometry(w, h, d), m, x, y, z, parent);
-  const block = (x, z, w, d) => solids.push([x - w / 2, x + w / 2, z - d / 2, z + d / 2]);
 
   /* ---------- shell ---------- */
   const { w: W, d: D, h: H } = ROOM;
@@ -115,14 +97,9 @@ export function createGame(canvas, stick) {
   plane(W, D, metal(W, '#5c6468'), 0, H, 0, Math.PI / 2, 0);
 
   const steel = mat('#3b3d45', { roughness: .5, metalness: .5 });
-  for (const z of [-6.9, -2.3, 2.3, 6.9]) {
+  for (const z of [-D / 2 + .1, D / 2 - .1]) {
     for (const x of [-W / 2 + .1, W / 2 - .1]) box(.2, H, .2, steel, x, H / 2, z);
-    box(W, .22, .16, steel, 0, H - .13, z);
-    box(W, .1, .1, steel, 0, H - .75, z);
-    for (let i = 0; i < 10; i++) {
-      const b = box(.06, .8, .06, steel, -4.5 + i, H - .45, z);
-      b.rotation.z = i % 2 ? .9 : -.9;
-    }
+    box(W, .2, .16, steel, 0, H - .1, z);
   }
   const curb = mat('#5d5a58');
   for (const s of [-1, 1]) {
@@ -133,15 +110,15 @@ export function createGame(canvas, stick) {
   /* ---------- sunset windows and the light they throw ---------- */
   const sky = new THREE.MeshBasicMaterial({ map: paint(256, 128, sunset) });
   const glow = new THREE.MeshBasicMaterial({ color: '#ff8a4a', transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false });
-  for (const z of [-4.6, 0, 4.6]) {
-    plane(2.4, 1.1, sky, -W / 2 + .03, 3.4, z, 0, Math.PI / 2);
-    for (const y of [2.82, 3.98]) box(.12, .09, 2.55, steel, -W / 2 + .06, y, z);
-    for (const k of [-1.23, -.41, .41, 1.23]) box(.1, 1.2, .06, steel, -W / 2 + .06, 3.4, z + k);
+  for (const z of [-1.6, 1.6]) {
+    plane(2.4, 1.1, sky, -W / 2 + .03, 2.6, z, 0, Math.PI / 2);
+    for (const y of [2.02, 3.18]) box(.12, .09, 2.55, steel, -W / 2 + .06, y, z);
+    for (const k of [-1.23, -.41, .41, 1.23]) box(.1, 1.2, .06, steel, -W / 2 + .06, 2.6, z + k);
     for (const k of [-.82, 0, .82]) {
       const g = new THREE.BufferGeometry(), a = .35, y = .012;
       g.setAttribute('position', new THREE.Float32BufferAttribute([
-        -2.2, y, z + k + a, -2.2, y, z + k - a, .2, y, z + k - a + .7,
-        -2.2, y, z + k + a, .2, y, z + k - a + .7, .2, y, z + k + a + .7], 3));
+        -1.7, y, z + k + a, -1.7, y, z + k - a, .3, y, z + k - a + .7,
+        -1.7, y, z + k + a, .3, y, z + k - a + .7, .3, y, z + k + a + .7], 3));
       const patch = new THREE.Mesh(g, glow);
       glow.side = THREE.DoubleSide;
       scene.add(patch);
@@ -155,12 +132,13 @@ export function createGame(canvas, stick) {
   scene.add(sun);
   const shade = mat('#2f6b45', { side: THREE.DoubleSide, roughness: .4 });
   const bulb = new THREE.MeshBasicMaterial({ color: '#fff1cf' });
-  for (const z of [-3.6, 3.4]) {
-    add(new THREE.CylinderGeometry(.012, .012, .9), steel, 0, H - .45, z).castShadow = false;
-    add(new THREE.CylinderGeometry(.07, .36, .26, 28, 1, true), shade, 0, 4.0, z).castShadow = false;
-    add(new THREE.SphereGeometry(.1, 16, 12), bulb, 0, 3.95, z).castShadow = false;
-    const l = new THREE.SpotLight('#ffe2b0', 46, 14, 1.2, .6, 1.8);
-    l.position.set(0, 3.9, z); l.target.position.set(0, 0, z);
+  {
+    const z = 0;
+    add(new THREE.CylinderGeometry(.012, .012, .5), steel, 0, H - .25, z).castShadow = false;
+    add(new THREE.CylinderGeometry(.07, .36, .26, 28, 1, true), shade, 0, H - .55, z).castShadow = false;
+    add(new THREE.SphereGeometry(.1, 16, 12), bulb, 0, H - .6, z).castShadow = false;
+    const l = new THREE.SpotLight('#ffe2b0', 27, 14, 1.2, .6, 1.8);
+    l.position.set(0, H - .65, z); l.target.position.set(0, 0, z);
     l.castShadow = true; l.shadow.mapSize.set(1024, 1024);
     l.shadow.bias = -.0005; l.shadow.normalBias = .03;
     l.shadow.camera.near = .2;
@@ -169,41 +147,9 @@ export function createGame(canvas, stick) {
 
   /* ---------- roll-up door ---------- */
   const slat = mat('#b4553f', { roughness: .55, metalness: .2 });
-  for (let i = 0; i < 14; i++) box(3.6, .2, .06, slat, 0, .13 + i * .222, D / 2 - .06);
-  for (const x of [-1.9, 1.9]) box(.18, 3.2, .16, steel, x, 1.6, D / 2 - .08);
-  box(4, .4, .4, steel, 0, 3.35, D / 2 - .2);
-
-  /* ---------- crates, shelf, barrels ---------- */
-  const wood = mat('#fff', { map: paint(512, 512, planks) });
-  const crate = (s, x, z, turn = 0, y = 0) => {
-    box(s, s, s, wood, x, y + s / 2, z).rotation.y = turn;
-    const r = s * (Math.abs(Math.cos(turn)) + Math.abs(Math.sin(turn)));
-    if (!y) block(x, z, r, r);
-  };
-  crate(1.2, -4.1, -5.9); crate(1.2, -4.1, -4.55, .08); crate(.9, -4.15, -5.4, .3, 1.2);
-  crate(1.3, -4, 5.8, -.06); crate(.9, -3.95, 4.5, .25); crate(.8, -4.05, 5.75, .5, 1.3);
-  crate(.9, 3.2, 6.1, .2);
-
-  const board = mat('#8a6239');
-  const shelf = z0 => {
-    for (const y of [.25, 1.25, 2.25]) box(.8, .06, 3, board, 4.45, y, z0);
-    for (const z of [-1.47, 0, 1.47]) for (const x of [4.09, 4.81]) box(.06, 2.7, .06, steel, x, 1.35, z0 + z);
-    const card = ['#b98d5c', '#a87c4e', '#c49a69'].map(c => mat(c));
-    [[.28, -1, .5], [.28, -.35, .42], [.28, .75, .6], [1.28, -.9, .6], [1.28, .5, .45], [1.28, 1.05, .4], [2.28, -.6, .5], [2.28, .8, .55]]
-      .forEach(([y, z, s], i) => box(.55, s * .8, s, card[i % 3], 4.45, y + s * .4, z0 + z));
-    block(4.45, z0, .86, 3);
-  };
-  shelf(.2); shelf(3.6);
-
-  const drums = [mat('#2f5d7c', { roughness: .45, metalness: .3 }), mat('#c9543a', { roughness: .45, metalness: .3 })];
-  [[4.35, -6.2, 0], [3.65, -6.35, 1], [4.4, -5.45, 0]].forEach(([x, z, c]) => {
-    add(new THREE.CylinderGeometry(.32, .32, .95, 28), drums[c], x, .475, z);
-    for (const y of [.03, .33, .63, .93]) {
-      const r = add(new THREE.TorusGeometry(.32, .018, 8, 28), drums[c], x, y, z);
-      r.rotation.x = Math.PI / 2;
-    }
-    block(x, z, .64, .64);
-  });
+  for (let i = 0; i < 11; i++) box(3, .2, .06, slat, 0, .13 + i * .222, D / 2 - .06);
+  for (const x of [-1.59, 1.59]) box(.18, 2.5, .16, steel, x, 1.25, D / 2 - .08);
+  box(3.36, .3, .3, steel, 0, 2.6, D / 2 - .15);
 
   /* ---------- mirror ---------- */
   const mz = -D / 2 + .14;
@@ -331,11 +277,7 @@ export function createGame(canvas, stick) {
   canvas.addEventListener('pointercancel', lift);
 
   /* ---------- movement ---------- */
-  const free = (x, z) => Math.abs(x) < W / 2 - RADIUS - .1 && Math.abs(z) < D / 2 - RADIUS - .2 &&
-    !solids.some(([x0, x1, z0, z1]) => {
-      const cx = Math.max(x0, Math.min(x, x1)), cz = Math.max(z0, Math.min(z, z1));
-      return (x - cx) ** 2 + (z - cz) ** 2 < RADIUS ** 2;
-    });
+  const free = (x, z) => Math.abs(x) < W / 2 - RADIUS - .1 && Math.abs(z) < D / 2 - RADIUS - .2;
 
   function update(dt) {
     let x = touch.x, z = touch.y;
