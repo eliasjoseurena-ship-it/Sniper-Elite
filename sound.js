@@ -44,6 +44,23 @@ export function doorRumble(length) {
   burst(t + length, 'lowpass', 900, 120, .5, .25);
 }
 
+// Bears: a rough, fluttering low note plus breath. volume 0 to 1, by distance
+export function bearVoice(kind, volume) {
+  if (!ctx || !noise) return;
+  const t = ctx.currentTime;
+  const [pitch, end, length, loud, air] = { huff: [70, 55, .35, .12, .5], growl: [62, 48, 1.5, .4, .25], roar: [120, 58, 1.3, .6, .45], moan: [95, 40, 1.6, .4, .2] }[kind];
+  burst(t, 'bandpass', 520, 260, air * volume, length);
+  if (kind === 'huff') burst(t + .45, 'bandpass', 480, 260, air * volume * .8, .3);
+  const voice = ctx.createOscillator(), rasp = ctx.createOscillator(), depth = ctx.createGain(), body = ctx.createGain(), tone = ctx.createBiquadFilter();
+  voice.type = 'sawtooth';
+  voice.frequency.setValueAtTime(pitch * .8, t); voice.frequency.linearRampToValueAtTime(pitch, t + length * .2); voice.frequency.exponentialRampToValueAtTime(end, t + length);
+  rasp.frequency.value = 27; depth.gain.value = 22; rasp.connect(depth).connect(voice.frequency);
+  tone.type = 'lowpass'; tone.frequency.setValueAtTime(420, t); tone.frequency.linearRampToValueAtTime(kind === 'roar' ? 1100 : 600, t + length * .25); tone.frequency.linearRampToValueAtTime(260, t + length);
+  body.gain.setValueAtTime(.001, t); body.gain.exponentialRampToValueAtTime(loud * volume, t + length * .15); body.gain.exponentialRampToValueAtTime(.001, t + length);
+  voice.connect(tone).connect(body).connect(ctx.destination);
+  voice.start(t); rasp.start(t); voice.stop(t + length); rasp.stop(t + length);
+}
+
 export function boltClick(after) {
   if (!ctx || !noise) return;
   const t = ctx.currentTime + after;

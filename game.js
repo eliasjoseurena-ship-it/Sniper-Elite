@@ -1,11 +1,13 @@
 // First-person warehouse with a working mirror.
-// createGame(canvas, stick, onGear, onMove) builds everything up front and returns
+// createGame(canvas, stick, onGear, onMove, onHurt) builds everything up front and returns
 // { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking }) reports changes;
-// onMove(x, z, yaw) says where you are, every frame; `looking` is true while the eye is at the scope.
+// onMove(x, z, yaw) says where you are, every frame; onHurt(out) that a bear got you
+// (out: you passed out and wake up in the warehouse); `looking` is true while the eye is at the scope.
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 import { makeRifle, MUZZLE } from './rifle.js';
 import { makeLegs } from './legs.js';
+import { makeBears } from './bears.js';
 import { buildOutside } from './outside.js';
 import { gunshot, boltClick, doorRumble, wakeSound } from './sound.js';
 
@@ -63,7 +65,7 @@ function sunset(g, w, h) {
   g.lineTo(w, h); g.fill();
 }
 
-export function createGame(canvas, stick, onGear, onMove) {
+export function createGame(canvas, stick, onGear, onMove, onHurt) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -317,6 +319,12 @@ export function createGame(canvas, stick, onGear, onMove) {
     ray.setFromCamera(new THREE.Vector2(0, 0), camera);
     const hit = ray.intersectObjects(scene.children, true).find(h => h.object.isMesh && !h.object.userData.skip);
     if (!hit) return;
+    if (hit.object.userData.bear) { // a tuft of fur, no hole
+      bears.shot(hit.object, { x: px, z: pz });
+      puff.material.color.set('#9a7350'); puff.position.copy(hit.point); puffAge = 0;
+      return;
+    }
+    puff.material.color.set('#ffffff');
     const n = hit.face.normal.clone();
     if (hit.instanceId !== undefined) { // one of many copies: allow for its own turn and size
       const m = new THREE.Matrix4(); hit.object.getMatrixAt(hit.instanceId, m); n.transformDirection(m);
@@ -333,6 +341,26 @@ export function createGame(canvas, stick, onGear, onMove) {
     puff.position.copy(hit.point).addScaledVector(n, .06); puffAge = 0;
   }
 
+  /* ---------- bears ---------- */
+  let wounds = 0, healing = 0, asleep = 0, shove = 0, shoveX = 0, shoveZ = 0;
+  const bears = makeBears(scene, { mat, paint, blocked, hurt(x, z) {
+    if (asleep) return;
+    wounds++; healing = 0;
+    shove = 1; shoveX = x; shoveZ = z; kick = 3;
+    if (wounds >= 3) asleep = 1.6;   // then you wake up back at the warehouse
+    onHurt(wounds >= 3);
+  } });
+  const updateHurt = dt => {
+    healing += dt;
+    if (healing > 12) wounds = 0;
+    if (shove > .02) {               // knocked back
+      const k = shove * 9 * dt; shove *= Math.exp(-dt * 6);
+      if (free(px + shoveX * k, pz)) px += shoveX * k;
+      if (free(px, pz + shoveZ * k)) pz += shoveZ * k;
+    }
+    if (asleep && (asleep = Math.max(0, asleep - dt)) === 0) spawn();
+  };
+
   /* ---------- gear ---------- */
   let equipped = false, scoped = false, looking = false;
   let draw = 0, aim = 0, wait = 0, kick = 0, flashAge = 9, puffAge = 9, baseFov = 68;
@@ -344,11 +372,12 @@ export function createGame(canvas, stick, onGear, onMove) {
   };
   const scope = () => { if (equipped) { scoped = !scoped; report(); } };
   const shoot = () => {
-    if (!playing || !equipped || wait > 0 || draw < 1) return;
+    if (!playing || asleep || !equipped || wait > 0 || draw < 1) return;
     punch();
     wait = RELOAD; kick = 1; flashAge = 0;
     flash.rotation.z = rnd(0, 6.28);
     gunshot(); boltClick(.42);
+    bears.bang({ x: px, z: pz });
   };
 
   // Bend an arm so the hand lands on a point given in body space
@@ -508,8 +537,9 @@ export function createGame(canvas, stick, onGear, onMove) {
     if (l > 1) { x /= l; z /= l; }
     const s = Math.sin(yaw), c = Math.cos(yaw), speed = SPEED * (scoped ? .5 : 1);
     const dx = (x * c + z * s) * speed * dt, dz = (z * c - x * s) * speed * dt;
-    if (free(px + dx, pz)) px += dx;
-    if (free(px, pz + dz)) pz += dz;
+    if (asleep) x = z = 0;
+    if (!asleep && free(px + dx, pz)) px += dx;
+    if (!asleep && free(px, pz + dz)) pz += dz;
 
     const pace = Math.min(1, l);
     sway += (pace - sway) * Math.min(1, dt * 10);
@@ -536,6 +566,8 @@ export function createGame(canvas, stick, onGear, onMove) {
     updateGear(dt);
     updateDoor(dt);
     updateWorld(px, pz);
+    bears.update(dt, { x: px, z: pz, pace: Math.min(1, l) * (scoped ? .4 : 1) });
+    updateHurt(dt);
     onMove(px, pz, yaw);
     // Skip the reflection when the walls hide the mirror anyway
     mirror.visible = pz < D / 2 || Math.abs(px) < DOOR.w / 2 + (pz - D / 2) * .5;
@@ -576,6 +608,7 @@ export function createGame(canvas, stick, onGear, onMove) {
     equipped = scoped = looking = false;
     aim = wait = kick = 0; flashAge = puffAge = 9;
     scene.remove(...holes); holes.length = 0;
+    wounds = asleep = shove = 0; bears.reset();
     doorAge = doorOpen = 0; rumbled = false;
     slats.forEach(s => { s.visible = true; });
     release(); report();

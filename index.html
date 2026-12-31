@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sniper Elite</title>
-<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; The door rolls up onto a grassy field at sunset with trees and a fence that you can walk around, and a big gateway leads into an endless pine forest. Bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
+<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; The door rolls up onto a grassy field at sunset with trees and a fence that you can walk around, and a big gateway leads into an endless pine forest where grizzly bears wander, notice you, charge or flee, and can be shot. Bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -65,6 +65,11 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #hud #acts button{width:78px;height:78px;border-radius:50%}
 #hud #shoot{width:92px;height:92px;background:#c23a2ecc}
 @media(min-width:560px){#acts{flex-direction:row;align-items:flex-end}}
+#ouch{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 35%,#8f1414cc)}
+#ouch.hit{animation:hit 1.3s ease-out}
+#ouch.out{background:#0a0506;animation:out 3.4s ease-in-out}
+@keyframes hit{0%{opacity:1}100%{opacity:0}}
+@keyframes out{0%{opacity:0}30%,60%{opacity:1}100%{opacity:0}}
 #dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff3df;box-shadow:0 0 0 1.5px #1b1a22aa;pointer-events:none}
 #lens{position:absolute;left:50%;top:50%;width:94vmin;height:94vmin;transform:translate(-50%,-50%);border-radius:50%;box-shadow:inset 0 0 5vmin 1vmin #000,0 0 0 100vmax #08080a;pointer-events:none}
 #lens svg{display:block;width:100%;height:100%}
@@ -111,6 +116,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <canvas id="view" tabindex="-1" aria-label="First-person view of a small warehouse with a mirror"></canvas>
 <div id="stick"><i></i></div>
 <div id="lens" hidden><svg viewBox="-100 -100 200 200" aria-hidden="true"><g stroke="#0a0a0a" fill="none"><path stroke-width="2.4" d="M-100 0H-46M46 0H100M0 46V100"/><path stroke-width=".5" d="M-46 0H-2M2 0H46M0-100V-2M0 2V46"/><path stroke-width=".6" d="M-36-2V2M-27-2V2M-18-2V2M-9-2V2M9-2V2M18-2V2M27-2V2M36-2V2M-2 9H2M-3 18H3M-2 27H2M-3 36H3"/></g><circle r=".9" fill="#e3261b"/></svg></div>
+<div id="ouch"></div>
 <div id="dot" hidden></div>
 <div id="hud">
 <button id="slot" type="button" aria-label="Sniper rifle" aria-pressed="false"><b>1</b><svg viewBox="0 0 120 40" aria-hidden="true"><path fill="#fff3df" d="M2 20L28 17 34 14H70L74 17H108V15H118V21H108V19.500L74 20 70 24H54L52 30H45V24H39L34 34H27L29 24 4 33zM36 5H44L47 7H60L64 4H73V12H64L60 10H47L44 12H36zM49 10h3v4h-3zM58 10h3v4h-3z"/></svg></button>
@@ -148,6 +154,12 @@ let armed = false;
 let here = [0, 0, 0], mapSize = 0;
 const mapSizer = new ResizeObserver(([e]) => { mapSize = e.contentRect.width; });
 mapSizer.observe($('mapkey'));
+const ouch = out => {
+  const flash = $('ouch');
+  flash.className = ''; void flash.offsetWidth; // restart the fade
+  flash.className = out ? 'out' : 'hit';
+  if (out) say('A bear got you! You wake up back at the warehouse', 4200);
+};
 const follow = (x, z, yaw) => {
   here = [x, z, yaw];
   const [a, b] = spotOnMap(x, z), k = mapSize / 752; // the corner map shows 24 to 776
@@ -164,7 +176,7 @@ const showGear = ({ equipped, scoped, looking }) => {
 };
 const ready = import('./game.js').then(async ({ createGame }) => {
   await new Promise(done => setTimeout(done, 50)); // let the menu paint first
-  game = createGame(view, $('stick'), showGear, follow);
+  game = createGame(view, $('stick'), showGear, follow, ouch);
 });
 ready.catch(() => {});
 
@@ -241,7 +253,7 @@ $('exit').addEventListener('click', () => {
 // Self-updating: when the website changes, reload, but never in the middle of a game
 if (/(\.github\.io|^localhost)$/.test(location.hostname)) {
   navigator.serviceWorker?.register('sw.js').catch(() => {});
-  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js', 'outside.js', 'forest.js'].map(async f => {
+  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js', 'outside.js', 'forest.js', 'bears.js'].map(async f => {
     const res = await fetch(f, { method: 'HEAD', cache: 'no-store' });
     if (!res.ok) throw new Error(res.status);
     return res.headers.get('etag') || res.headers.get('last-modified');

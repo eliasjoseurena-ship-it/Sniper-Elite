@@ -32,7 +32,7 @@ function logAt(i, j) {
 }
 
 // Join shapes into one, each with its own colour, so a whole tree is a single draw
-function fuse(parts) {
+export function fuse(parts) {
   const pos = [], normal = [], color = [], c = new THREE.Color();
   for (const [geo, tone] of parts) {
     const g = geo.toNonIndexed(); c.set(tone);
