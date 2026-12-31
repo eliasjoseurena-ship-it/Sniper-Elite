@@ -7,6 +7,11 @@ self.addEventListener('fetch', e => {
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
+    // Libraries never change in place (a new version gets a new folder), so skip the network
+    if (request.url.includes('/vendor/')) {
+      const kept = await cache.match(request.url);
+      if (kept) return kept;
+    }
     try {
       const fresh = await fetch(request.url, { cache: 'no-cache' });
       if (fresh.ok) e.waitUntil(cache.put(request.url, fresh.clone()));

@@ -1,5 +1,5 @@
 // First-person warehouse with a working mirror.
-// createGame(canvas, stick) returns { start, stop }.
+// createGame(canvas, stick) builds everything up front and returns { start, stop }.
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 
@@ -387,11 +387,19 @@ export function createGame(canvas, stick) {
     renderer.render(scene, camera);
   }
 
+  const spawn = () => {
+    px = SPAWN.x; pz = SPAWN.z; yaw = SPAWN.yaw; pitch = -.06; step = sway = last = 0;
+    release();
+  };
+
+  // Draw one frame behind the menu: the slow first-time work happens here, not on Play
+  spawn(); resize(); tick(0);
+
   return {
     start() {
-      px = SPAWN.x; pz = SPAWN.z; yaw = SPAWN.yaw; pitch = -.06; step = sway = last = 0;
-      release(); resize();
+      spawn();
       playing = true;
+      tick(performance.now());
       renderer.setAnimationLoop(tick);
     },
     stop() {
