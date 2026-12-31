@@ -288,6 +288,8 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   flash.position.z = MUZZLE; held.add(flash);
   const flashLight = new THREE.PointLight('#ffc070', 0, 9, 1.6); scene.add(flashLight);
 
+  const options = { look: 1, blood: true, sharp: true };
+
   /* ---------- bullet holes ---------- */
   const decal = (size, draw) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, map: paint(size, size, draw) });
   const holeMat = decal(64, g => {
@@ -356,9 +358,11 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
       const head = h.object.userData.part === 'head';
       back.set(h.point.clone().addScaledVector(dir, 6), dir.clone().negate());
       const out = back.intersectObject(bear.root, true).find(o => o.object.userData.bear);
-      wound(h);
-      if (out) { wound(out); blood.spray(out.point, back.ray.direction, head); }
-      blood.spray(h.point, dir, head);
+      if (options.blood) {
+        wound(h);
+        if (out) { wound(out); blood.spray(out.point, back.ray.direction, head); }
+        blood.spray(h.point, dir, head);
+      } else { puff.position.copy(h.point).addScaledVector(dir, -.1); puffAge = 0; } // still shows it hit
       bears.shot(h.object, { x: px, z: pz });
     }
     if (!hit) return;
@@ -485,6 +489,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   const MOVES = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
   const turn = (dx, dy, k) => {
+    k *= options.look;
     if (looking) k /= 2; // steadier through the scope, but still quick enough for a thumb
     yaw -= dx * k;
     pitch = Math.max(-1.25, Math.min(1.45, pitch - dy * k));
@@ -618,7 +623,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const dpr = Math.min(devicePixelRatio || 1, options.sharp ? 2 : 1);
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     mirror.getRenderTarget().setSize(Math.round(w * dpr), Math.round(h * dpr));
@@ -706,6 +711,8 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     },
     equip() { wakeSound(); equip(); },
     sprint() { sprint(); },
+    // From the settings: { look: turning speed, blood, sharp }
+    tune(o) { Object.assign(options, o); resize(); },
     // Holding either button and dragging keeps aiming
     scope(e) { scope(); if (e?.pointerType === 'touch') trackLook(e); },
     shoot(e) {

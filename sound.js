@@ -1,10 +1,11 @@
 // Rifle sounds made in code, no audio files.
-let ctx, noise;
+let ctx, noise, master, volume = 1;
 
 // Browsers only allow sound after a tap, click or key press
 export function wakeSound() {
   try {
     ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (!master) { master = ctx.createGain(); master.gain.value = volume; master.connect(ctx.destination); }
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
     if (!noise) {
       noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -22,7 +23,7 @@ function burst(at, type, freq, end, volume, length) {
   filter.frequency.exponentialRampToValueAtTime(end, at + length);
   gain.gain.setValueAtTime(volume, at);
   gain.gain.exponentialRampToValueAtTime(.001, at + length);
-  src.connect(filter).connect(gain).connect(ctx.destination);
+  src.connect(filter).connect(gain).connect(master);
   src.start(at); src.stop(at + length);
 }
 
@@ -34,7 +35,7 @@ export function gunshot() {
   const o = ctx.createOscillator(), g = ctx.createGain(); // thump
   o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(38, t + .2);
   g.gain.setValueAtTime(.6, t); g.gain.exponentialRampToValueAtTime(.001, t + .28);
-  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .3);
+  o.connect(g).connect(master); o.start(t); o.stop(t + .3);
 }
 
 export function doorRumble(length) {
@@ -57,7 +58,7 @@ export function bearVoice(kind, volume) {
   rasp.frequency.value = 27; depth.gain.value = 22; rasp.connect(depth).connect(voice.frequency);
   tone.type = 'lowpass'; tone.frequency.setValueAtTime(420, t); tone.frequency.linearRampToValueAtTime(kind === 'roar' ? 1100 : 600, t + length * .25); tone.frequency.linearRampToValueAtTime(260, t + length);
   body.gain.setValueAtTime(.001, t); body.gain.exponentialRampToValueAtTime(loud * volume, t + length * .15); body.gain.exponentialRampToValueAtTime(.001, t + length);
-  voice.connect(tone).connect(body).connect(ctx.destination);
+  voice.connect(tone).connect(body).connect(master);
   voice.start(t); rasp.start(t); voice.stop(t + length); rasp.stop(t + length);
 }
 
@@ -65,4 +66,10 @@ export function boltClick(after) {
   if (!ctx || !noise) return;
   const t = ctx.currentTime + after;
   for (const [wait, f] of [[0, 2600], [.09, 1900], [.36, 2100], [.45, 3000]]) burst(t + wait, 'bandpass', f, f * .8, .25, .045);
+}
+
+// 0 to 1, for everything
+export function setVolume(v) {
+  volume = v * v; // so the slider feels even
+  if (master) master.gain.value = volume;
 }
