@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sniper Elite</title>
-<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; The door rolls up onto a grassy field at sunset with trees and a fence that you can walk around, and a big gateway leads into an endless pine forest where grizzly bears wander, notice you, charge or flee, and can be shot. Bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
+<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; The door rolls up onto a grassy field at sunset with trees and a fence that you can walk around, and a big gateway leads into an endless pine forest where grizzly bears wander, notice you, charge, and can be shot. Bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -52,6 +52,9 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 @media(max-aspect-ratio:1/1){#map{flex-direction:column;padding:calc(10px + var(--t)) 0 calc(20px + var(--b))}#isle{width:100%;height:auto}#legend{width:100%;max-width:452px;padding:0 16px;text-align:center}#about{min-height:4.6em}}
 #hint{position:absolute;left:50%;top:calc(76px + var(--t));transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:8px 14px;border-radius:6px;background:#1b1a22cc;font:16px/1.4 system-ui,sans-serif;text-align:center;pointer-events:none;transition:opacity .6s}
 #hint.fade{opacity:0}
+#biome{position:absolute;left:50%;top:calc(20px + var(--t));transform:translateX(-50%);margin:0;white-space:nowrap;font:400 clamp(22px,6.4vmin,40px)/1.2 "Saira Stencil One",Impact,sans-serif;color:#fff3dc;text-shadow:0 2px 0 #1b1a22,0 0 10px #1b1a22;pointer-events:none;opacity:0;transition:opacity .7s}
+#biome.on{opacity:1;transition-duration:.15s}
+@media(max-width:640px){#biome{top:calc(84px + var(--t))}}
 #stick{display:none;position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border:3px solid #fff3df99;border-radius:50%;background:#1b1a2255;pointer-events:none}
 #stick.on{display:block}
 #stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#fff3dfcc}
@@ -125,6 +128,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <button id="exit" type="button">Menu</button>
 <button id="mapkey" type="button" aria-label="Open the big map"><svg id="mini" viewBox="24 24 752 752" aria-hidden="true"></svg><svg id="dart" viewBox="-20 -24 40 44" aria-hidden="true"><path fill="#ffffff" stroke="#1b1a22" stroke-width="5" stroke-linejoin="round" d="M0-19L14 14 0 7-14 14z"/></svg></button>
 <p id="hint" role="status"></p>
+<p id="biome" role="status"></p>
 <div id="map" role="dialog" aria-label="Map" hidden>
 <svg id="isle" viewBox="0 0 800 800" aria-label="Island map with six biomes"></svg>
 <div id="legend"><h2>Map</h2><p id="about" aria-live="polite"></p><small>The white arrow is you. The Grasslands and the Forest are open.</small><button id="shut" type="button">Close</button></div>
@@ -160,8 +164,18 @@ const ouch = out => {
   flash.className = out ? 'out' : 'hit';
   if (out) say('A bear got you! You wake up back at the warehouse', 4200);
 };
+// "Forest: Entered" for 3 seconds. The warehouse doesn't count, and the gap at the gate stops it flickering
+let biome = '', biomeTimer;
+const enterBiome = name => {
+  biome = name;
+  $('biome').textContent = `${name}: Entered`; $('biome').classList.add('on');
+  clearTimeout(biomeTimer);
+  biomeTimer = setTimeout(() => $('biome').classList.remove('on'), 3000);
+};
 const follow = (x, z, yaw) => {
   here = [x, z, yaw];
+  const now = x < -25 ? 'Forest' : x > -23 && z > 5.6 ? 'Grasslands' : biome;
+  if (now !== biome) enterBiome(now);
   const [a, b] = spotOnMap(x, z), k = mapSize / 752; // the corner map shows 24 to 776
   $('dart').style.transform = `translate(${(a - 24) * k}px,${(b - 24) * k}px) rotate(${heading(yaw)}deg)`;
 };
@@ -207,6 +221,7 @@ $('play').addEventListener('click', async () => {
     if (!game) await ready;
     if (box.hidden) return;
     view.focus({ preventScroll: true });
+    biome = ''; clearTimeout(biomeTimer); $('biome').classList.remove('on');
     game.start();
     controls();
   } catch (err) {

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 export const GATE = { x: -24, z: 10, w: 8, h: 7 };
 const EDGE = -24.6;                       // the forest is everything past this
-const CELL = 4.4, SIGHT = 80;             // one tree per cell; how far trees are drawn
+const CELL = 5.2, SIGHT = 112;            // one tree per cell; how far trees are drawn
 const FENCE_STEP = 3;
 
 // Steady random number from 0 to 1 for a grid cell
@@ -127,8 +127,8 @@ export function buildForest(scene, { mat, paint, hemi, tuft }) {
 
   /* what grows here */
   const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 9).translate(0, y, 0);
-  const trees = crowd(fuse([[new THREE.CylinderGeometry(.16, .34, 4.4, 8, 1, true).translate(0, 2.1, 0), '#5b4131'],
-    [cone(2.1, 3.6, 4.6), '#46724c'], [cone(1.65, 3.2, 6.5), '#4b7950'], [cone(1.1, 2.8, 8.3), '#528254']]),
+  const trees = crowd(fuse([[new THREE.CylinderGeometry(.17, .38, 9, 8, 1, true).translate(0, 4.4, 0), '#5b4131'],
+    [cone(2.3, 4, 9.2), '#46724c'], [cone(1.8, 3.6, 11.4), '#4b7950'], [cone(1.2, 3.2, 13.5), '#528254']]),
   mat('#ffffff', { roughness: 1, vertexColors: true }), 1300, ['#ffffff', '#d3ddd6', '#f3f7cf', '#e3efe0']);
   const mushrooms = crowd(fuse([[new THREE.CylinderGeometry(.025, .035, .14, 8).translate(0, .06, 0), '#e6d8bd'],
     [new THREE.SphereGeometry(.09, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, .12, 0), '#b8402f']]), mat('#ffffff', { vertexColors: true }), 160);
@@ -217,7 +217,7 @@ export function buildForest(scene, { mat, paint, hemi, tuft }) {
     if (t !== last) {
       last = t;
       scene.fog.color.lerpColors(dusk, shade, t);
-      scene.fog.near = THREE.MathUtils.lerp(near, 9, t); scene.fog.far = THREE.MathUtils.lerp(distance, 62, t);
+      scene.fog.near = THREE.MathUtils.lerp(near, 16, t); scene.fog.far = THREE.MathUtils.lerp(distance, 104, t);
       hemi.color.lerpColors(day, dim, t); hemi.intensity = power * (1 + .4 * t);
     }
 

@@ -1,15 +1,15 @@
 // Grizzly bears: how they look, move, notice you and make up their minds.
 //
 //  forage / walk  minding their own business
-//  alert          noticed something: stops, stares, often stands up for a better look
-//  warn           you're too close: head down, huffing. Back away now
-//  charge         sometimes a bluff that stops short, sometimes not
+//  alert          saw or heard you: a quick rear up and roar if you're near, a long stare if not
+//  warn           a breath between attacks: head down, growling
+//  charge         runs straight at you, and only stops if you get away
 //  retreat        wanders off     flee  runs for it     dead  shot
 import * as THREE from 'three';
 import { fuse } from './forest.js';
 import { bearVoice } from './sound.js';
 
-const COUNT = 4, HOME = -29;              // they stay in the forest: x below this
+const COUNT = 4, NEAR = 42, LOST = 60, HOME = -29;              // they stay in the forest: x below this
 const START = [[-58, 13], [-74, -16], [-88, 40], [-118, 8]];
 const { sin, cos, abs, max, min, hypot, random, PI } = Math;
 const rnd = (a, b) => a + random() * (b - a);
@@ -79,16 +79,15 @@ export function makeBears(scene, { mat, paint, blocked, hurt }) {
   /* ---------- life ---------- */
   const settle = (b, x, z) => {
     for (let k = 0; k < 30 && blocked(x, z, .8); k++) { x -= rnd(-.6, 1.4); z += rnd(-1.2, 1.2); }
-    Object.assign(b, { x, z, dir: rnd(-PI, PI), speed: 0, health: 100, notice: 0, phase: rnd(0, 6), rear: 0, fall: 0, swipe: 0, bluffs: 0, hurtLeg: 1, gape: 0, stare: 0, nod: 0, size: rnd(.92, 1.14) });
+    Object.assign(b, { x, z, dir: rnd(-PI, PI), speed: 0, health: 100, notice: 0, phase: rnd(0, 6), rear: 0, fall: 0, swipe: 0, hurtLeg: 1, gape: 0, stare: 0, nod: 0, size: rnd(.92, 1.14) });
     b.root.scale.setScalar(b.size); b.root.visible = true; b.tip.rotation.z = 0; b.tip.position.y = 0;
     enter(b, random() < .6 ? 'forage' : 'walk');
   };
   const enter = (b, mood, time) => {
     b.mood = mood; b.age = 0; b.spoke = false;
-    b.time = time ?? { forage: rnd(5, 12), walk: rnd(5, 11), alert: rnd(2.6, 4.6), warn: rnd(1.8, 2.7), charge: 7, retreat: rnd(6, 9), flee: rnd(7, 11), dead: 25 }[mood];
+    b.time = time ?? { forage: rnd(5, 12), walk: rnd(5, 11), alert: rnd(2.6, 4.6), warn: rnd(1, 1.6), charge: 14, retreat: rnd(6, 9), flee: rnd(7, 11), dead: 25 }[mood];
     if (mood === 'walk') b.goal = b.dir + rnd(-1.5, 1.5);
     if (mood === 'alert') b.stands = random() < .65;
-    if (mood === 'charge') b.bluff = b.health === 100 && b.bluffs === 0 && random() < .6;
   };
   const say = (b, me, kind) => {
     const v = clamp(1 - hypot(b.x - me.x, b.z - me.z) / 60, 0, 1) ** 1.4;
@@ -98,10 +97,10 @@ export function makeBears(scene, { mat, paint, blocked, hurt }) {
   const wanderIn = (b, me) => {
     const cx = min(me.x, -45);
     for (let k = 0; k < 40; k++) {
-      const a = rnd(0, 2 * PI), r = rnd(66, 88), x = cx + cos(a) * r, z = me.z + sin(a) * r;
-      if (x < HOME - 6 && hypot(x - me.x, z - me.z) > 62 && bears.every(o => o === b || hypot(o.x - x, o.z - z) > 22)) return settle(b, x, z);
+      const a = rnd(0, 2 * PI), r = rnd(92, 116), x = cx + cos(a) * r, z = me.z + sin(a) * r;
+      if (x < HOME - 6 && hypot(x - me.x, z - me.z) > 88 && bears.every(o => o === b || hypot(o.x - x, o.z - z) > 22)) return settle(b, x, z);
     }
-    settle(b, cx - 75, me.z);
+    settle(b, cx - 100, me.z);
   };
   const reset = () => bears.forEach((b, i) => { b.x = b.z = 1e4; settle(b, ...START[i]); });
 
@@ -127,8 +126,8 @@ export function makeBears(scene, { mat, paint, blocked, hurt }) {
     b.age += dt;
 
     // Eyes ahead, ears all round. Standing still or creeping along scoped is much harder to notice
-    const seen = angle < 1.25 && d < 40 ? (1.35 - d / 40) * (me.pace > .1 ? 1 : .35) : 0;
-    const heard = d < 20 ? (1 - d / 20) * me.pace * 1.6 : 0;
+    const seen = angle < 1.25 && d < 48 ? (1.7 - d / 40) * (me.pace > .1 ? 1 : .35) : 0;
+    const heard = d < 26 ? (1 - d / 26) * me.pace * 2 : 0;
     b.notice = clamp(b.notice + (seen + heard - (seen + heard < .05 ? .15 : 0)) * dt, 0, 1);
 
     const stop = () => { b.speed += -b.speed * min(1, dt * 5); };
@@ -138,36 +137,31 @@ export function makeBears(scene, { mat, paint, blocked, hurt }) {
 
     if (b.mood === 'forage' || b.mood === 'walk') {
       if (b.mood === 'forage') { stop(); headDown = 1; } else move(b, b.goal, 1.25, 1.1, dt);
-      if (d < 7.5) enter(b, 'warn');       // startled
-      else if (b.notice === 1) enter(b, 'alert');
+      if (b.notice === 1 || d < 6) enter(b, 'alert', !safe && d < NEAR ? rnd(.7, 1.1) : undefined);
       else if (over) enter(b, b.mood === 'forage' ? 'walk' : 'forage');
     } else if (b.mood === 'alert') {
-      stop(); face(1.8); stare = true;
-      rear = b.stands && b.age > .5 && b.age < b.time - .5 && d > 8 ? 1 : 0;
-      if (!b.spoke && b.age > .6) { b.spoke = true; say(b, me, 'huff'); }
-      if (d < 8.5) enter(b, 'warn');
-      else if (over) {
-        if (d < 13) enter(b, 'warn');
-        else if (d < 30 && random() < .65) enter(b, 'retreat');
-        else { b.notice = .2; enter(b, 'forage'); }
-      }
+      const angry = !safe && d < NEAR;     // near enough to come for you
+      stop(); face(angry ? 4 : 1.8); stare = true;
+      rear = (angry || b.stands) && b.age < b.time - .3 && d > 6 ? 1 : 0;
+      if (!b.spoke && b.age > .1) { b.spoke = true; say(b, me, angry ? 'growl' : 'huff'); }
+      if (angry && b.age > .7 && (over || b.time > 1.2)) enter(b, 'charge');
+      else if (over) { b.notice = .2; enter(b, safe && d < 30 ? 'retreat' : 'forage'); }
     } else if (b.mood === 'warn') {
       stop(); face(3); stare = true; headDown = .32;
       if (!b.spoke) { b.spoke = true; say(b, me, 'growl'); }
-      if (over) enter(b, safe || d > 14 ? (random() < .5 ? 'retreat' : 'alert') : 'charge');
+      if (over) enter(b, safe ? 'retreat' : d < NEAR ? 'charge' : 'alert');
     } else if (b.mood === 'charge') {
       if (!b.spoke) { b.spoke = true; say(b, me, 'roar'); }
       move(b, toYou, b.age < .25 ? 2 : 8.6, 3.4, dt); stare = true;
-      if (b.bluff && d < 5.5) { b.bluffs++; enter(b, 'warn', 2.6); }
-      else if (d < 2.3 && !safe) {
+      if (d < 2.3 && !safe) {
         b.swipe = 1; say(b, me, 'roar'); hurt(-sin(b.dir), -cos(b.dir));
-        enter(b, random() < .45 ? 'retreat' : 'warn', undefined);
-      } else if (over || safe || d > 45) enter(b, 'alert');
+        enter(b, 'warn');
+      } else if (safe || d > LOST || over) { b.notice = 0; enter(b, 'alert', 2.5); }
     } else if (b.mood === 'retreat' || b.mood === 'flee') {
       const run = b.mood === 'flee';
       move(b, toYou + PI + sin(b.age * .7 + b.phase * .01) * .35, run ? 8.2 : 1.9, run ? 3.6 : 1.5, dt);
-      if (!run && d < 7) enter(b, 'warn');
-      else if (over) { b.notice = 0; b.bluffs = 0; if (run && d < 45) b.time += 2; else enter(b, 'walk'); }
+      if (!run && !safe && d < 12) enter(b, 'charge');
+      else if (over) { b.notice = 0; if (run && d < 45) b.time += 2; else enter(b, 'walk'); }
     }
 
     // Keep out of each other's way
@@ -220,19 +214,19 @@ export function makeBears(scene, { mat, paint, blocked, hurt }) {
         b.age += dt; b.speed *= Math.exp(-dt * 5);
         if (b.age > b.time + .5) { wanderIn(b, me); continue; }
         pose(b, {}, dt);
-      } else if (d > 115 && me.x < HOME) wanderIn(b, me); // you've walked away: meet a new one instead
+      } else if (d > 145 && me.x < HOME) wanderIn(b, me); // you've walked away: meet a new one instead
       else pose(b, think(b, me, dt), dt);
     }
   };
 
-  // Every shot is heard. Most bears bolt; a close one may come at you instead
+  // Every shot is heard. Near bears come for you, far ones bolt
   const bang = me => {
     for (const b of bears) {
       if (b.mood === 'dead') continue;
       const d = hypot(b.x - me.x, b.z - me.z);
       if (d > 130 || b.struck) { b.struck = false; continue; }
-      if (b.mood === 'charge' && random() < .55) continue;
-      enter(b, d < 20 && me.x < HOME && random() < .35 ? 'charge' : 'flee');
+      if (b.mood === 'charge' && d < LOST) continue;
+      enter(b, d < NEAR && me.x < HOME ? 'charge' : 'flee');
     }
   };
 
@@ -243,7 +237,7 @@ export function makeBears(scene, { mat, paint, blocked, hurt }) {
     b.struck = true;                       // it reacts to the hit, not the noise
     if (b.health <= 0) { b.side = random() < .5 ? -1 : 1; b.fall = 0; say(b, me, 'moan'); enter(b, 'dead'); return; }
     b.hurtLeg = .72; say(b, me, 'roar');
-    enter(b, hypot(b.x - me.x, b.z - me.z) < 26 && me.x < HOME && random() < .55 ? 'charge' : 'flee');
+    enter(b, hypot(b.x - me.x, b.z - me.z) < LOST && me.x < HOME ? 'charge' : 'flee');
   };
 
   reset();
