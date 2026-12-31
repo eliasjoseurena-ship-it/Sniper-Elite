@@ -1,4 +1,5 @@
-// The world map: an island split into biomes. Tap one to read about it.
+// The world map: an island split into biomes.
+// drawMap paints it (used as is for the corner map); makeMap also lets you tap a biome to read about it.
 const many = (spots, draw) => spots.map(([x, y, s = 1]) => `<g transform="translate(${x} ${y}) scale(${s})">${draw}</g>`).join('');
 
 const pine = '<path fill="#1d4a33" d="M0-44L14-20H7L20 4H4V14H-4V4H-20L-7-20H-14z"/><path fill="#2f6b48" d="M0-44L-14-20H-7L-20 4H0z"/>';
@@ -28,13 +29,22 @@ const BIOMES = [
 
 const ISLAND = 'M392 62C480 48 540 80 612 116S742 226 738 312 762 432 728 506 676 622 596 676 480 742 398 738 262 742 192 684 98 588 74 500 34 366 66 292 118 158 206 112 316 74 392 62z';
 
-export function makeMap(svg, info) {
-  svg.innerHTML = `<defs><clipPath id="coast"><path d="${ISLAND}"/></clipPath></defs>
+export function drawMap(svg) {
+  const coast = svg.id + '-coast'; // unique, since the page holds two maps
+  svg.innerHTML = `<defs><clipPath id="${coast}"><path d="${ISLAND}"/></clipPath></defs>
     <path d="${ISLAND}" fill="none" stroke="#4fa3b5" stroke-width="64" stroke-linejoin="round"/>
     <path d="${ISLAND}" fill="#23424d" stroke="#f3dca6" stroke-width="22" stroke-linejoin="round"/>
-    <g clip-path="url(#coast)">${BIOMES.map(b => `<g class="biome" data-id="${b.id}" role="button" tabindex="0" aria-label="${b.name}"><path d="${b.area}" fill="${b.land}"/>${b.art}</g>`).join('')}</g>
+    <g clip-path="url(#${coast})">${BIOMES.map(b => `<g class="biome" data-id="${b.id}"><path d="${b.area}" fill="${b.land}"/>${b.art}</g>`).join('')}</g>
     <g class="names">${BIOMES.map(b => `<text x="${b.at[0]}" y="${b.at[1]}">${b.name}</text>`).join('')}</g>
     <g class="here" transform="translate(410 440)"><path fill="#1b1a22" d="M-34 26V-10L0-30 34-10V26z"/><path fill="#c23a2e" d="M-18 26V0H18V26z"/><path fill="#35d05b" stroke="#06250f" stroke-width="4" d="M0-38C-20-62-20-84 0-86S20-62 0-38z"/><circle cy="-69" r="6" fill="#06250f"/><text y="58">You are here</text></g>`;
+}
+
+export function makeMap(svg, info) {
+  drawMap(svg);
+  for (const g of svg.querySelectorAll('.biome')) {
+    g.setAttribute('role', 'button'); g.setAttribute('tabindex', 0);
+    g.setAttribute('aria-label', BIOMES.find(b => b.id === g.dataset.id).name);
+  }
 
   const show = id => {
     const b = BIOMES.find(x => x.id === id);

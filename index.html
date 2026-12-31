@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sniper Elite</title>
-<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; bullet holes stay. A map button opens an illustrated island map of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
+<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; bullet holes stay. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -33,8 +33,9 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #view{display:block;width:100%;height:100%;touch-action:none;outline:0}
 #exit{position:absolute;left:calc(16px + var(--l));top:calc(16px + var(--t));min-height:44px;font-size:18px;padding:.5em 1em;color:#fff3df;background:#1b1a22cc;box-shadow:none}
 #exit:hover{background:#3b3946}
-#mapkey{position:absolute;right:calc(16px + var(--r));top:calc(16px + var(--t));min-height:44px;font-size:18px;padding:.5em 1em;color:#fff3df;background:#1b1a22cc;box-shadow:none}
-#mapkey:hover{background:#3b3946}
+#mapkey{--size:clamp(104px,30vmin,170px);position:absolute;right:calc(12px + var(--r));top:calc(12px + var(--t));width:var(--size);height:var(--size);padding:0;background:none;box-shadow:none;border-radius:50%}
+#mapkey svg{display:block;width:100%;height:100%}
+#mapkey text{display:none}
 #map{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:clamp(12px,3vmin,36px);padding:calc(14px + var(--t)) calc(16px + var(--r)) calc(14px + var(--b)) calc(16px + var(--l));background:#2b7f96}
 #isle{flex:0 1 auto;min-width:0;min-height:0;height:100%;aspect-ratio:1;cursor:pointer;touch-action:manipulation}
 #isle text{font:34px "Saira Stencil One",Impact,sans-serif;text-anchor:middle;fill:#fff;stroke:#1b1a22;stroke-width:8px;stroke-linejoin:round;paint-order:stroke;pointer-events:none}
@@ -66,6 +67,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #lens{position:absolute;left:50%;top:50%;width:94vmin;height:94vmin;transform:translate(-50%,-50%);border-radius:50%;box-shadow:inset 0 0 5vmin 1vmin #000,0 0 0 100vmax #08080a;pointer-events:none}
 #lens svg{display:block;width:100%;height:100%}
 .looking #hint{display:none}
+@media(max-width:640px){#hint{top:calc(28px + var(--t) + clamp(104px,30vmin,170px))}}
 .looking #slot{opacity:.55}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
@@ -113,7 +115,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <div id="acts" hidden><button id="scope" type="button" aria-pressed="false">Scope</button><button id="shoot" type="button">Shoot</button></div>
 </div>
 <button id="exit" type="button">Menu</button>
-<button id="mapkey" type="button">Map</button>
+<button id="mapkey" type="button" aria-label="Open the big map"><svg id="mini" viewBox="24 24 752 752" aria-hidden="true"></svg></button>
 <p id="hint" role="status"></p>
 <div id="map" role="dialog" aria-label="Map" hidden>
 <svg id="isle" viewBox="0 0 800 800" aria-label="Island map with six biomes"></svg>
@@ -132,7 +134,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 }
 </script>
 <script type="module">
-import { makeMap } from './map.js';
+import { makeMap, drawMap } from './map.js';
 const $ = id => document.getElementById(id);
 const menu = $('menu'), box = $('game'), view = $('view'), hint = $('hint');
 let stale = false; // a newer version is on the server
@@ -183,6 +185,9 @@ $('play').addEventListener('click', async e => {
     say('The 3D view could not start. Reload the page to try again.');
   }
 });
+drawMap($('mini'));
+// The pin is tiny at this size, so make it stand out
+$('mini').querySelector('.here').setAttribute('transform', 'translate(410 430) scale(2)');
 makeMap($('isle'), $('about'));
 const openMap = on => {
   if (!game || box.hidden || $('map').hidden !== on) return;
