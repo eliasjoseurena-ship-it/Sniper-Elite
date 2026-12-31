@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sniper Elite</title>
-<meta name="claude:search" content="Main menu screen for a sniper shooting game called Sniper Elite. Shows the title with a green Play button under it, over an illustrated dusk mountain valley with a sniper lying on a ridge. The Play button is a placeholder and does not start anything yet.">
+<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small 3D warehouse with crates, shelves and a working mirror that shows your character. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -23,7 +23,19 @@ button{font-size:clamp(26px,4.5vh,38px);color:#06250f;background:#35d05b;border:
 button:hover{background:#52e476}
 button:active{transform:translateY(4px);box-shadow:0 2px 0 #14762f}
 button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
+[hidden]{display:none!important}
+#game{position:fixed;inset:0;background:#1b1a22;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#view{display:block;width:100%;height:100%;touch-action:none;outline:0}
+#exit{position:absolute;left:16px;top:16px;min-height:44px;font-size:18px;padding:.5em 1em;color:#fff3df;background:#1b1a22cc;box-shadow:none}
+#exit:hover{background:#3b3946}
+#hint{position:absolute;left:50%;top:76px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:8px 14px;border-radius:6px;background:#1b1a22cc;font:16px/1.4 system-ui,sans-serif;text-align:center;pointer-events:none}
+#stick{display:none;position:absolute;left:90px;top:auto;bottom:-10px;width:120px;height:120px;margin:-60px 0 0 -60px;border:3px solid #fff3df99;border-radius:50%;background:#1b1a2255;pointer-events:none;opacity:.6}
+#stick:not(.on){margin-top:0;bottom:36px}
+#stick.on{opacity:1}
+#stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#fff3dfcc}
+.touch #stick{display:block}
 </style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 </head>
 <body>
 <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
@@ -54,11 +66,16 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <path d="M592 750L660 740Q690 723 722 726L768 711Q784 704 796 707M798 692Q802 681 813 677 833 670 847 683M914 712H1002M898 690H911"/>
 </g>
 </svg>
-<main>
+<main id="menu">
 <h1>Sniper Elite</h1>
-<!-- Placeholder: Play is not wired to anything yet -->
 <button id="play" type="button">Play</button>
 </main>
+<div id="game" hidden>
+<canvas id="view" tabindex="-1" aria-label="First-person view of a small warehouse with a mirror"></canvas>
+<div id="stick"><i></i></div>
+<button id="exit" type="button">Menu</button>
+<p id="hint" role="status"></p>
+</div>
 <script>
 {
   // Pine trees along the middle ridge: x position and height
@@ -69,6 +86,53 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
   }
   document.getElementById('trees').innerHTML = out;
 }
+</script>
+<script type="module">
+const $ = id => document.getElementById(id);
+const menu = $('menu'), box = $('game'), view = $('view'), hint = $('hint');
+let game, touch = matchMedia('(pointer: coarse)').matches, timer;
+
+// Fetch the 3D code while the menu is showing, so Play feels instant
+let code = import('./game.js');
+code.catch(() => {});
+
+const say = (text, ms) => {
+  clearTimeout(timer);
+  hint.textContent = text; hint.hidden = !text;
+  if (ms) timer = setTimeout(() => { hint.hidden = true; }, ms);
+};
+const controls = () => {
+  box.classList.toggle('touch', touch);
+  if (touch) say('Drag on the left to walk, on the right to look', 6000);
+  else if (document.pointerLockElement === view) say('WASD to walk, mouse to look, Esc to free the mouse', 6000);
+  else say('Click to look around with the mouse. WASD to walk');
+};
+
+$('play').addEventListener('click', async e => {
+  if (e.pointerType) touch = e.pointerType !== 'mouse';
+  menu.hidden = true; box.hidden = false;
+  say('Loading the warehouse');
+  if (!touch) try { view.requestPointerLock?.()?.catch?.(() => {}); } catch { /* click the view instead */ }
+  try {
+    const { createGame } = await code;
+    game ??= createGame(view, $('stick'));
+    if (box.hidden) return;
+    view.focus({ preventScroll: true });
+    game.start();
+    controls();
+  } catch (err) {
+    console.error(err);
+    if (document.pointerLockElement) document.exitPointerLock();
+    say('The 3D view could not start. Reload the page to try again.');
+  }
+});
+$('exit').addEventListener('click', () => {
+  game?.stop();
+  if (document.pointerLockElement) document.exitPointerLock();
+  box.hidden = true; menu.hidden = false;
+  $('play').focus({ preventScroll: true });
+});
+document.addEventListener('pointerlockchange', () => { if (!box.hidden && game && !touch) controls(); });
 </script>
 </body>
 </html>
