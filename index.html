@@ -232,7 +232,10 @@ $('play').addEventListener('click', async () => {
     if (box.hidden) return;
     view.focus({ preventScroll: true });
     biome = ''; clearTimeout(biomeTimer); $('biome').classList.remove('on');
-    game.start();
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('save')); } catch { /* nothing usable: start at home */ }
+    game.start(saved);
+    started = true;
     controls();
   } catch (err) {
     console.error(err);
@@ -268,7 +271,18 @@ for (const [id, act] of [['slot', 'equip'], ['scope', 'scope'], ['shoot', 'shoot
   $(id).addEventListener('pointerdown', e => { if (e.button === 0) game?.[act](e); });
   $(id).addEventListener('click', e => { if (e.detail === 0) game?.[act](); }); // keyboard
 }
+// Your spot is saved every 2 seconds, and whenever you leave
+let started = false;
+const saveGame = () => {
+  if (!started) return;
+  try { localStorage.setItem('save', JSON.stringify(game.save())); } catch { /* no storage: nothing to keep */ }
+};
+setInterval(saveGame, 2000);
+addEventListener('pagehide', saveGame);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear it
 $('exit').addEventListener('click', () => {
+  saveGame(); started = false;
   game?.stop();
   if (document.pointerLockElement) document.exitPointerLock();
   box.hidden = true; menu.hidden = false;

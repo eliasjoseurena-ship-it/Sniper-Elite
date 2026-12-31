@@ -104,6 +104,14 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
   };
   const reset = () => bears.forEach((b, i) => { b.x = b.z = 1e4; settle(b, ...START[i]); });
 
+  const save = () => bears.map(b => b.mood === 'dead' ? null : { x: b.x, z: b.z, health: b.health });
+  const restore = (list, me) => bears.forEach((b, i) => {
+    const s = Array.isArray(list) && list[i];
+    if (!s || !(s.x < HOME) || !Number.isFinite(s.x + s.z) || !(s.health > 0)) return wanderIn(b, me);
+    settle(b, s.x, s.z);
+    if (s.health < 100) { b.health = s.health; b.hurtLeg = .72; }
+  });
+
   // Walk or run towards a heading, going round the trees
   const move = (b, want, pace, turning, dt) => {
     let best = want;
@@ -241,5 +249,5 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
   };
 
   reset();
-  return { update, bang, shot, reset, bears };
+  return { update, bang, shot, reset, save, restore, bears };
 }

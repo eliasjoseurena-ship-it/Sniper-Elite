@@ -2,7 +2,8 @@
 // createGame(canvas, stick, onGear, onMove, onHurt, onKill) builds everything up front and returns
 // { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking }) reports changes;
 // onMove(x, z, yaw) says where you are, every frame; onHurt(out) that a bear got you
-// (out: you passed out and wake up in the warehouse); onKill() that you dropped a bear; `looking` is true while the eye is at the scope.
+// (out: you passed out and wake up in the warehouse); onKill() that you dropped a bear;
+// save() gives a small object that start(saved) picks up from; `looking` is true while the eye is at the scope.
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 import { makeRifle, MUZZLE } from './rifle.js';
@@ -614,6 +615,21 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     release(); report();
   };
 
+  // Pick up where a save left off. Anything that doesn't make sense is ignored and you start at home
+  const resume = s => {
+    if (!s || ![s.x, s.z, s.yaw, s.pitch].every(Number.isFinite)) return;
+    if (s.door) { doorAge = 99; rumbled = true; updateDoor(0); }
+    for (let r = 0; r < 5; r += .5) for (let a = 0; a < 6.2; a += .8) { // step aside if a tree is there now
+      const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
+      if (!free(x, z)) continue;
+      px = x; pz = z; yaw = s.yaw; pitch = Math.max(-1.25, Math.min(1.25, s.pitch));
+      wounds = Math.max(0, Math.min(2, s.wounds | 0)); healing = 0;
+      bears.restore(s.bears, { x: px, z: pz });
+      if (s.rifle) equip(true);
+      return;
+    }
+  };
+
   // Draw one frame behind the menu: the slow first-time work happens here, not on Play
   // (rifle, flash and bullet marks included, so the first shot doesn't stutter either)
   spawn(); resize();
@@ -625,9 +641,10 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   spawn();
 
   return {
-    start() {
+    start(saved) {
       wakeSound();
       spawn();
+      resume(saved);
       playing = true;
       tick(performance.now());
       renderer.setAnimationLoop(tick);
@@ -637,6 +654,8 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
       release();
       renderer.setAnimationLoop(null);
     },
+    // Everything needed to carry on later; null while a bear has knocked you out
+    save: () => asleep ? null : { x: px, z: pz, yaw, pitch, wounds, rifle: equipped, door: doorAge > DOOR.wait, bears: bears.save() },
     // Freeze while something covers the view; everything stays as it was
     pause(on) {
       playing = !on; last = 0;
