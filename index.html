@@ -57,7 +57,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #hud button{font-size:17px;padding:0;color:#fff3df;background:#1b1a22cc;border:3px solid #fff3df99;box-shadow:none;touch-action:none}
 #hud button:active{transform:scale(.94)}
 #hud button[aria-pressed=true]{border-color:#35d05b;background:#14762fcc}
-#slot{position:absolute;left:50%;bottom:calc(14px + var(--b));width:92px;height:68px;margin-left:-46px}
+#slot{position:absolute;left:50%;bottom:max(8px,min(var(--b),16px));width:92px;height:68px;margin-left:-46px}
 #slot svg{display:block;width:78px;margin:auto}
 #slot b{position:absolute;left:7px;top:5px;font:600 13px/1 system-ui,sans-serif}
 #acts{position:absolute;right:calc(18px + var(--r));bottom:calc(18px + var(--b));display:flex;flex-direction:column;align-items:center;gap:14px}
