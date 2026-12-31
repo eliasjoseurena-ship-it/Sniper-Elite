@@ -1,7 +1,7 @@
 // First-person warehouse with a working mirror.
 // createGame(canvas, stick, onGear, onMove, onHurt, onKill) builds everything up front and returns
 // { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking, sprinting }) reports changes;
-// onMove(x, z, yaw) says where you are, every frame; onHurt(out) that a bear got you
+// onMove(x, z, yaw, health) says where and how you are, every frame; onHurt(out) that a bear got you
 // (out: you passed out and wake up in the warehouse); onKill() that you dropped a bear;
 // save() gives a small object that start(saved) picks up from; `looking` is true while the eye is at the scope.
 import * as THREE from 'three';
@@ -381,17 +381,18 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   }
 
   /* ---------- bears ---------- */
-  let wounds = 0, healing = 0, asleep = 0, shove = 0, shoveX = 0, shoveZ = 0;
+  const SWIPE = 34;                 // three swipes and you're out
+  let health = 100, healing = 0, asleep = 0, shove = 0, shoveX = 0, shoveZ = 0;
   const bears = makeBears(scene, { mat, paint, blocked, killed: onKill, hurt(x, z) {
     if (asleep) return;
-    wounds++; healing = 0;
+    health = Math.max(0, health - SWIPE); healing = 0;
     shove = 1; shoveX = x; shoveZ = z; kick = 3;
-    if (wounds >= 3) asleep = 1.6;   // then you wake up back at the warehouse
-    onHurt(wounds >= 3);
+    if (!health) asleep = 1.6;   // then you wake up back at the warehouse
+    onHurt(!health);
   } });
   const updateHurt = dt => {
     healing += dt;
-    if (healing > 12) wounds = 0;
+    if (healing > 6 && !asleep) health = Math.min(100, health + 8 * dt); // left alone for a bit, you recover
     if (shove > .02) {               // knocked back
       const k = shove * 9 * dt; shove *= Math.exp(-dt * 6);
       if (free(px + shoveX * k, pz)) px += shoveX * k;
@@ -613,9 +614,9 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     updateDoor(dt);
     updateWorld(px, pz);
     blood.update(dt);
-    bears.update(dt, { x: px, z: pz, pace: Math.min(1, l) * (scoped ? .4 : sprinting ? 1.8 : 1) }); // running is loud
+    bears.update(dt, { x: px, z: pz, yaw, pitch, pace: Math.min(1, l) * (scoped ? .4 : sprinting ? 1.8 : 1) }); // running is loud
     updateHurt(dt);
-    onMove(px, pz, yaw);
+    onMove(px, pz, yaw, health);
     // Skip the reflection when the walls hide the mirror anyway
     mirror.visible = pz < D / 2 || Math.abs(px) < DOOR.w / 2 + (pz - D / 2) * .5;
   }
@@ -655,7 +656,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     equipped = scoped = looking = sprinting = false;
     aim = wait = kick = 0; flashAge = puffAge = 9; blood.clear();
     holes.forEach(h => h.removeFromParent()); holes.length = 0;
-    wounds = asleep = shove = 0; bears.reset();
+    health = 100; asleep = shove = 0; bears.reset();
     doorAge = doorOpen = 0; rumbled = false;
     slats.forEach(s => { s.visible = true; });
     release(); report();
@@ -669,7 +670,8 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
       const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
       if (!free(x, z)) continue;
       px = x; pz = z; yaw = s.yaw; pitch = Math.max(-1.25, Math.min(1.25, s.pitch));
-      wounds = Math.max(0, Math.min(2, s.wounds | 0)); healing = 0;
+      const kept = s.health ?? 100 - (s.wounds | 0) * SWIPE; // older saves counted swipes
+      health = kept > 0 && kept <= 100 ? kept : 100; healing = 0;
       bears.restore(s.bears, { x: px, z: pz });
       if (s.rifle) equip(true);
       return;
@@ -702,7 +704,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
       renderer.setAnimationLoop(null);
     },
     // Everything needed to carry on later; null while a bear has knocked you out
-    save: () => asleep ? null : { x: px, z: pz, yaw, pitch, wounds, rifle: equipped, door: doorAge > DOOR.wait, bears: bears.save() },
+    save: () => asleep ? null : { x: px, z: pz, yaw, pitch, health, rifle: equipped, door: doorAge > DOOR.wait, bears: bears.save() },
     // Freeze while something covers the view; everything stays as it was
     pause(on) {
       playing = !on; last = 0;

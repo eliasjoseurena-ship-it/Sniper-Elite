@@ -76,10 +76,35 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
   };
   const bears = Array.from({ length: COUNT }, build);
 
+  /* ---------- health bars ---------- */
+  const strip = new THREE.PlaneGeometry(1, 1).translate(.5, 0, 0); // grows from its left end
+  const flat = color => new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+  const backing = flat('#16141b'), LEVELS = [flat('#e5342c'), flat('#f2b32c'), flat('#35d05b')];
+  for (const b of bears) {
+    b.bar = new THREE.Group(); b.bar.rotation.order = 'YXZ'; scene.add(b.bar);
+    const back = new THREE.Mesh(strip, backing);
+    b.fill = new THREE.Mesh(strip, LEVELS[2]);
+    back.position.x = -.5; back.renderOrder = 2; b.fill.position.x = -.48; b.fill.renderOrder = 3;
+    back.scale.y = .13; b.fill.scale.y = .085;
+    back.userData.skip = b.fill.userData.skip = true;
+    b.bar.add(back, b.fill);
+  }
+  const showBar = (b, me, d, dt) => {
+    b.shown += (b.health - b.shown) * (1 - Math.exp(-dt * 9)); // drains instead of jumping
+    b.bar.visible = b.root.visible && d < 100 && (b.mood !== 'dead' || b.age < .9);
+    if (!b.bar.visible) return;
+    const part = clamp(b.shown / 100, .001, 1);
+    b.fill.scale.x = .96 * part;
+    b.fill.material = LEVELS[part > .6 ? 2 : part > .3 ? 1 : 0];
+    b.bar.position.set(b.x, (1.95 + b.rear * 1) * b.size + d * .008, b.z);
+    b.bar.scale.setScalar(1.1 + d * .018);  // stays readable far away
+    b.bar.rotation.set(me.pitch || 0, me.yaw || 0, 0);
+  };
+
   /* ---------- life ---------- */
   const settle = (b, x, z) => {
     for (let k = 0; k < 30 && blocked(x, z, .8); k++) { x -= rnd(-.6, 1.4); z += rnd(-1.2, 1.2); }
-    Object.assign(b, { x, z, dir: rnd(-PI, PI), speed: 0, health: 100, notice: 0, phase: rnd(0, 6), rear: 0, fall: 0, swipe: 0, hurtLeg: 1, gape: 0, stare: 0, nod: 0, size: rnd(.92, 1.14) });
+    Object.assign(b, { x, z, dir: rnd(-PI, PI), speed: 0, health: 100, shown: 100, notice: 0, phase: rnd(0, 6), rear: 0, fall: 0, swipe: 0, hurtLeg: 1, gape: 0, stare: 0, nod: 0, size: rnd(.92, 1.14) });
     b.root.scale.setScalar(b.size); b.root.visible = true; b.tip.rotation.z = 0; b.tip.position.y = 0;
     enter(b, random() < .6 ? 'forage' : 'walk');
   };
@@ -109,7 +134,7 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
     const s = Array.isArray(list) && list[i];
     if (!s || !(s.x < HOME) || !Number.isFinite(s.x + s.z) || !(s.health > 0)) return wanderIn(b, me);
     settle(b, s.x, s.z);
-    if (s.health < 100) { b.health = s.health; b.hurtLeg = .72; }
+    if (s.health < 100) { b.health = b.shown = s.health; b.hurtLeg = .72; }
   });
 
   // Walk or run towards a heading, going round the trees
@@ -220,11 +245,12 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
       const d = hypot(b.x - me.x, b.z - me.z);
       if (b.mood === 'dead') {
         b.age += dt; b.speed *= Math.exp(-dt * 5);
-        if (b.age > b.time + .5) { wanderIn(b, me); continue; }
+        if (b.age > b.time + .5) { wanderIn(b, me); b.bar.visible = false; continue; }
         pose(b, {}, dt);
       } else if (d > 145 && me.x < HOME) wanderIn(b, me); // you've walked away: meet a new one instead
       else pose(b, think(b, me, dt), dt);
       b.root.visible = d < 108 || me.x > HOME; // the haze hides them beyond that
+      showBar(b, me, d, dt);
     }
   };
 

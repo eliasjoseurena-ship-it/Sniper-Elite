@@ -52,6 +52,9 @@ nav{display:flex;flex-direction:column;align-items:center;gap:clamp(20px,4vh,40p
 #view{display:block;width:100%;height:100%;touch-action:none;outline:0}
 #exit{position:absolute;left:calc(16px + var(--l));top:calc(16px + var(--t));min-height:44px;font-size:18px;padding:.5em 1em;color:#fff3df;background:#1b1a22cc;box-shadow:none}
 #exit:hover{background:#3b3946}
+#health{position:absolute;left:calc(16px + var(--l));top:calc(97px + var(--t));width:132px;height:16px;border:2px solid #fff3df;border-radius:5px;background:#1b1a22cc;overflow:hidden;pointer-events:none}
+#health i{display:block;height:100%;background:#35d05b;transform-origin:0 50%;transition:transform .25s,background-color .25s}
+#health.mid i{background:#f2b32c}#health.low i{background:#e5342c}
 #kills{position:absolute;left:calc(16px + var(--l));top:calc(68px + var(--t));margin:0;font:400 20px/1.2 "Saira Stencil One",Impact,sans-serif;color:#fff3dc;text-shadow:0 2px 0 #1b1a22,0 0 8px #1b1a22;pointer-events:none}
 #mapkey{--size:clamp(104px,30vmin,170px);position:absolute;right:calc(12px + var(--r));top:calc(12px + var(--t));width:var(--size);height:var(--size);padding:0;background:none;box-shadow:none;border-radius:50%}
 #mapkey svg{display:block;width:100%;height:100%}
@@ -161,6 +164,7 @@ nav{display:flex;flex-direction:column;align-items:center;gap:clamp(20px,4vh,40p
 </div>
 <button id="exit" type="button">Menu</button>
 <p id="kills">Kills: <span id="count">0</span></p>
+<div id="health" role="meter" aria-label="Your health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div>
 <button id="mapkey" type="button" aria-label="Open the big map"><svg id="mini" viewBox="24 24 752 752" aria-hidden="true"></svg><svg id="dart" viewBox="-20 -24 40 44" aria-hidden="true"><path fill="#ffffff" stroke="#1b1a22" stroke-width="5" stroke-linejoin="round" d="M0-19L14 14 0 7-14 14z"/></svg></button>
 <p id="hint" role="status"></p>
 <p id="biome" role="status"></p>
@@ -216,8 +220,16 @@ const enterBiome = name => {
   clearTimeout(biomeTimer);
   biomeTimer = setTimeout(() => $('biome').classList.remove('on'), 3000);
 };
-const follow = (x, z, yaw) => {
+let shownHealth = 100;
+const showHealth = v => {
+  shownHealth = v;
+  const bar = $('health');
+  bar.className = v > 60 ? '' : v > 33 ? 'mid' : 'low';
+  bar.ariaValueNow = v; bar.firstElementChild.style.transform = `scaleX(${v / 100})`;
+};
+const follow = (x, z, yaw, health) => {
   here = [x, z, yaw];
+  if (Math.ceil(health) !== shownHealth) showHealth(Math.ceil(health));
   const now = x < -25 ? 'Forest' : x > -23 && z > 5.6 ? 'Grasslands' : biome;
   if (now !== biome) enterBiome(now);
   const [a, b] = spotOnMap(x, z), k = mapSize / 752; // the corner map shows 24 to 776
