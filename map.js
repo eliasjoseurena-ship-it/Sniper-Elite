@@ -16,10 +16,10 @@ const lava = '<path fill="none" stroke="#ff7a2e" stroke-width="7" stroke-linecap
 const BIOMES = [
   { id: 'grass', name: 'Grasslands', about: 'Open fields and long, clear shots. Your warehouse is here.', land: '#93c65a', at: [408, 322],
     area: 'M270 200H550V720H270z', art: many([[345, 370], [480, 370], [345, 520], [470, 530], [400, 555], [495, 455]], tuft) },
-  { id: 'forest', name: 'Forest', about: 'Tall pine trees and lots of cover. Go through the big gate to get in.', land: '#4c8f5a', at: [182, 402],
-    area: 'M0 190H300C350 300 270 380 305 470S200 560 0 545z', art: many([[110, 330], [165, 320, 1.1], [222, 338], [272, 318], [98, 470], [152, 485, 1.1], [208, 470], [255, 492]], pine) },
-  { id: 'desert', name: 'Desert', about: 'Hot sand and rolling dunes. Nowhere to hide.', land: '#edb866', at: [632, 402],
-    area: 'M800 190H515C470 300 555 380 515 470S640 560 800 545z', art: many([[585, 330], [690, 340, .9], [600, 485], [690, 470, .8]], dune).concat(many([[640, 335], [655, 490], [560, 445, .8]], cactus)) },
+  { id: 'forest', name: 'Forest', about: 'Tall pine trees that go on forever. Go through the big gate to get in.', land: '#4c8f5a', at: [628, 402],
+    area: 'M800 190H515C470 300 555 380 515 470S640 560 800 545z', art: many([[572, 335], [625, 322, 1.1], [680, 340], [586, 488], [645, 485, 1.1], [700, 465]], pine) },
+  { id: 'desert', name: 'Desert', about: 'Hot sand and rolling dunes. Nowhere to hide.', land: '#edb866', at: [178, 402],
+    area: 'M0 190H300C350 300 270 380 305 470S200 560 0 545z', art: many([[215, 330], [120, 340, .9], [205, 485], [125, 470, .8]], dune).concat(many([[165, 335], [150, 490], [248, 445, .8]], cactus)) },
   { id: 'swamp', name: 'Swamp', about: 'Muddy water, tall reeds and thick fog.', land: '#6f8456', at: [272, 622],
     area: 'M0 520C150 575 240 495 325 560S400 700 402 800H0z', art: many([[205, 572], [330, 672], [235, 672, .8]], pool).concat(many([[160, 590], [270, 582], [372, 645], [285, 705, .8]], reed)) },
   { id: 'volcano', name: 'Volcano', about: 'Black rock and rivers of lava. Watch your step.', land: '#7a4b4f', at: [512, 706],
@@ -31,9 +31,9 @@ const BIOMES = [
 const ISLAND = 'M392 62C480 48 540 80 612 116S742 226 738 312 762 432 728 506 676 622 596 676 480 742 398 738 262 742 192 684 98 588 74 500 34 366 66 292 118 158 206 112 316 74 392 62z';
 
 // wide stretches the land sideways (1 = square); icons and names keep their shape
-// mark enlarges the pin, for the tiny corner map
+// mark enlarges the warehouse, for the tiny corner map
 export function drawMap(svg, wide = 1, mark = 1) {
-  svg.dataset.wide = wide; svg.dataset.mark = mark;
+  svg.dataset.wide = wide;
   const land = `transform="scale(${wide} 1)"`;
   const icons = list => list.map(([x, y, s, draw]) => `<g transform="translate(${x * wide} ${y}) scale(${s})">${draw}</g>`).join('');
   const coast = svg.id + '-coast'; // unique, since the page holds two maps
@@ -42,25 +42,27 @@ export function drawMap(svg, wide = 1, mark = 1) {
     <path ${land} d="${ISLAND}" fill="#23424d" stroke="#f3dca6" stroke-width="22" stroke-linejoin="round"/>
     <g clip-path="url(#${coast})">${BIOMES.map(b => `<g class="biome" data-id="${b.id}"><path ${land} d="${b.area}" fill="${b.land}"/>${icons(b.art)}</g>`).join('')}</g>
     <g class="names">${BIOMES.map(b => `<text x="${b.at[0] * wide}" y="${b.at[1]}">${b.name}</text>`).join('')}</g>
-    <g transform="translate(${410 * wide} 440) scale(${mark})"><path fill="#1b1a22" d="M-34 26V-10L0-30 34-10V26z"/><path fill="#c23a2e" d="M-18 26V0H18V26z"/></g>
-    <g class="here"><path fill="#35d05b" stroke="#06250f" stroke-width="4" d="M0-38C-20-62-20-84 0-86S20-62 0-38z"/><circle cy="-69" r="6" fill="#06250f"/><text>You are here</text></g>`;
-  movePin(svg);
+    <g transform="translate(${410 * wide} 440) scale(${mark})"><path fill="#a9b5b7" stroke="#1b1a22" stroke-width="5" d="M-22-26H22V26H-22z"/><path fill="#7f8c8f" d="M0-26H22V26H0z"/><path fill="#c23a2e" d="M-12-31H12V-23H-12z"/></g>
+    <g class="you"><path fill="#ffffff" stroke="#1b1a22" stroke-width="4" stroke-linejoin="round" d="M0-19L14 14 0 7-14 14z"/></g>`;
+  placeYou(svg);
 }
 
-// Put the pin on the biome the player is in
-let place = 'grass';
-function movePin(svg) {
-  const wide = +svg.dataset.wide, mark = +svg.dataset.mark, home = place === 'grass';
-  const pin = svg.querySelector('.here');
-  if (!pin) return; // not drawn yet; it picks up the place when it is
-  pin.setAttribute('transform', `translate(${(home ? 410 : 182) * wide} ${home ? 440 : 518}) scale(${mark})`);
-  pin.querySelector('text').setAttribute('y', home ? 58 : 2);
+// Where a spot in the game lies on the map. Up is the way you walk out of the warehouse door.
+// The forest never ends, so the further in you go, the more each step shrinks.
+export function spotOnMap(x, z) {
+  const deep = Math.max(0, -x - 24), into = Math.min(1, deep / 25), up = z - 10;
+  const field = Math.max(285, Math.min(525, 440 - z * 4.4));
+  const woods = 396 - Math.sign(up) * 140 * (1 - Math.exp(-Math.abs(up) / 110));
+  return [deep ? 523 + 170 * (1 - Math.exp(-deep / 90)) : 410 - x * 4.7, field + (woods - field) * into];
 }
-export function setPlace(id, ...maps) {
-  if (id === place) return;
-  place = id;
-  maps.forEach(movePin);
+export const heading = yaw => 180 - yaw * 180 / Math.PI;
+
+let you = [0, 0, 0];
+function placeYou(svg) {
+  const [x, y] = spotOnMap(you[0], you[1]);
+  svg.querySelector('.you')?.setAttribute('transform', `translate(${x * svg.dataset.wide} ${y}) rotate(${heading(you[2])})`);
 }
+export function setYou(svg, x, z, yaw) { you = [x, z, yaw]; placeYou(svg); }
 
 export function makeMap(svg, info) {
   let picked = null;

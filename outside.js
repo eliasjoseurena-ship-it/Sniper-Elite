@@ -1,5 +1,5 @@
 // The Grasslands around the warehouse: sky, field, trees, fence and the building's outside.
-// Returns { solids, areas, update }; boxes are [x0, x1, z0, z1].
+// Returns { solids, areas, blocked, update }; boxes are [x0, x1, z0, z1].
 import * as THREE from 'three';
 import { buildForest, GATE } from './forest.js';
 
@@ -15,7 +15,8 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   };
   const box = (w, h, d, m, x, y, z) => put(new THREE.BoxGeometry(w, h, d), m, x, y, z);
 
-  /* sky */
+  /* sky; everything far away moves along once you leave the field, so you never reach it */
+  const distant = new THREE.Group(); scene.add(distant);
   const dusk = '#e9a07a';
   scene.fog = new THREE.Fog(dusk, 30, 150);
   const sky = put(new THREE.SphereGeometry(190, 32, 24), new THREE.MeshBasicMaterial({
@@ -25,9 +26,9 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
       s.addColorStop(0, '#5a2c40'); s.addColorStop(.28, '#a34d4c'); s.addColorStop(.44, '#e88a58'); s.addColorStop(.5, '#ffc78a'); s.addColorStop(1, '#ffc78a');
       g.fillStyle = s; g.fillRect(0, 0, w, h);
     }),
-  }), 0, 0, 0);
+  }), 0, 0, 0, distant);
   sky.renderOrder = -2;
-  const sun = put(new THREE.CircleGeometry(15, 48), new THREE.MeshBasicMaterial({ color: '#ffe3b0', fog: false, depthWrite: false, toneMapped: false }), ...SUN.clone().multiplyScalar(180));
+  const sun = put(new THREE.CircleGeometry(15, 48), new THREE.MeshBasicMaterial({ color: '#ffe3b0', fog: false, depthWrite: false, toneMapped: false }), ...SUN.clone().multiplyScalar(180), distant);
   sun.lookAt(0, 0, 0); sun.renderOrder = -1;
   for (const o of [sky, sun]) { o.userData.skip = true; o.raycast = () => {}; }
 
@@ -54,7 +55,7 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
     for (let i = 0; i < n; i++) {
       const a = turn + i / n * Math.PI * 2;
       if (m === green && Math.sin(a) < -.35) continue; // the forest is there
-      put(ball, m, Math.sin(a) * dist, -2, Math.cos(a) * dist).scale.set(wide * rnd(.85, 1.2), tall * rnd(.6, 1.15), wide * .7);
+      put(ball, m, Math.sin(a) * dist, -2, Math.cos(a) * dist, distant).scale.set(wide * rnd(.85, 1.2), tall * rnd(.6, 1.15), wide * .7);
     }
   }
 
@@ -170,6 +171,13 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   return {
     solids: [...solids, ...forest.solids],
     areas: [[FIELD.x0 + .5, FIELD.x1 - .5, FIELD.z0 + .5, FIELD.z1 - .5], ...forest.areas],
-    update: forest.update,
+    blocked: forest.blocked,
+    update(x, z) {
+      forest.update(x, z);
+      const past = (v, lo, hi) => Math.min(0, v - lo) + Math.max(0, v - hi), tile = 340 / 60;
+      distant.position.set(past(x, FIELD.x0, FIELD.x1), 0, past(z, FIELD.z0, FIELD.z1));
+      field.position.x = Math.round(distant.position.x / tile) * tile; // whole tiles, so the grass doesn't slide
+      field.position.z = Math.round(distant.position.z / tile) * tile;
+    },
   };
 }

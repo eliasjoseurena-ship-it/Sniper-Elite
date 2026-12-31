@@ -1,7 +1,7 @@
 // First-person warehouse with a working mirror.
-// createGame(canvas, stick, onGear) builds everything up front and returns
-// { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking, place }) reports changes;
-// `place` is the biome you're in; `looking` is true while the eye is at the scope.
+// createGame(canvas, stick, onGear, onMove) builds everything up front and returns
+// { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking }) reports changes;
+// onMove(x, z, yaw) says where you are, every frame; `looking` is true while the eye is at the scope.
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 import { makeRifle, MUZZLE } from './rifle.js';
@@ -63,7 +63,7 @@ function sunset(g, w, h) {
   g.lineTo(w, h); g.fill();
 }
 
-export function createGame(canvas, stick, onGear) {
+export function createGame(canvas, stick, onGear, onMove) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -180,7 +180,7 @@ export function createGame(canvas, stick, onGear) {
   for (const x of [-1.59, 1.59]) box(.18, 2.5, .34, steel, x, 1.25, D / 2 + .01);
   box(3.36, .3, .3, steel, 0, 2.6, D / 2 - .15);
 
-  const { solids, areas, update: updateAir } = buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi });
+  const { solids, areas, blocked, update: updateWorld } = buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi });
 
   /* ---------- mirror ---------- */
   const mz = -D / 2 + .14;
@@ -334,9 +334,9 @@ export function createGame(canvas, stick, onGear) {
   }
 
   /* ---------- gear ---------- */
-  let equipped = false, scoped = false, looking = false, place = 'grass';
+  let equipped = false, scoped = false, looking = false;
   let draw = 0, aim = 0, wait = 0, kick = 0, flashAge = 9, puffAge = 9, baseFov = 68;
-  const report = () => onGear({ equipped, scoped, looking, place });
+  const report = () => onGear({ equipped, scoped, looking });
   const equip = (on = !equipped) => {
     if (on === equipped) return;
     equipped = on; scoped = false; draw = 0;
@@ -491,7 +491,7 @@ export function createGame(canvas, stick, onGear) {
   addEventListener('pointercancel', lift);
 
   /* ---------- movement ---------- */
-  const free = (x, z) => areas.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1) &&
+  const free = (x, z) => areas.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1) && !blocked(x, z, RADIUS) &&
     !(doorOpen < .85 && Math.abs(x) < W / 2 && z > D / 2 - RADIUS - .2) && // shut until it's above your head
     !solids.some(([x0, x1, z0, z1]) => {
       const dx = x - Math.max(x0, Math.min(x, x1)), dz = z - Math.max(z0, Math.min(z, z1));
@@ -535,9 +535,8 @@ export function createGame(canvas, stick, onGear) {
     });
     updateGear(dt);
     updateDoor(dt);
-    updateAir(px);
-    const spot = px < -25 ? 'forest' : 'grass';
-    if (spot !== place) { place = spot; report(); }
+    updateWorld(px, pz);
+    onMove(px, pz, yaw);
     // Skip the reflection when the walls hide the mirror anyway
     mirror.visible = pz < D / 2 || Math.abs(px) < DOOR.w / 2 + (pz - D / 2) * .5;
   }

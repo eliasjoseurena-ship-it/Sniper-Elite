@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sniper Elite</title>
-<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; The door rolls up onto a grassy field at sunset with trees and a fence that you can walk around, and a big gateway leads into a pine forest. Bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
+<meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small, empty 3D warehouse with a working mirror that shows your character. Equip the sniper rifle from the hotbar, zoom with its scope and shoot; The door rolls up onto a grassy field at sunset with trees and a fence that you can walk around, and a big gateway leads into an endless pine forest. Bullet holes close up after a few seconds. A small island map always shows in the top right corner; tapping it opens a big version of six biomes: grasslands, forest, desert, swamp, volcano and snowy mountains. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -35,11 +35,12 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #exit:hover{background:#3b3946}
 #mapkey{--size:clamp(104px,30vmin,170px);position:absolute;right:calc(12px + var(--r));top:calc(12px + var(--t));width:var(--size);height:var(--size);padding:0;background:none;box-shadow:none;border-radius:50%}
 #mapkey svg{display:block;width:100%;height:100%}
-#mapkey text{display:none}
+#mapkey text,#mini .you{display:none}
+#mapkey #dart{position:absolute;left:-6px;top:-6.6px;width:12px;height:13.2px;transform-origin:50% 54.5%;will-change:transform}
 #map{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:12px;padding:var(--t) calc(16px + var(--r)) 0 var(--l);background:#2b7f96}
 #isle{flex:1 1 0;min-width:0;min-height:0;height:100%;cursor:pointer;touch-action:manipulation}
 #isle text{font:34px "Saira Stencil One",Impact,sans-serif;text-anchor:middle;fill:#fff;stroke:#1b1a22;stroke-width:8px;stroke-linejoin:round;paint-order:stroke;pointer-events:none}
-#isle .here{pointer-events:none}#isle .here text{font-size:27px;fill:#7df09a}
+#isle .you{pointer-events:none}
 #isle .biome{outline:0}
 #isle.picked .biome:not(.on){filter:brightness(.55)}
 #isle .biome:focus-visible>path:first-child{stroke:#fff;stroke-width:12px}
@@ -116,11 +117,11 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <div id="acts" hidden><button id="scope" type="button" aria-pressed="false">Scope</button><button id="shoot" type="button">Shoot</button></div>
 </div>
 <button id="exit" type="button">Menu</button>
-<button id="mapkey" type="button" aria-label="Open the big map"><svg id="mini" viewBox="24 24 752 752" aria-hidden="true"></svg></button>
+<button id="mapkey" type="button" aria-label="Open the big map"><svg id="mini" viewBox="24 24 752 752" aria-hidden="true"></svg><svg id="dart" viewBox="-20 -24 40 44" aria-hidden="true"><path fill="#ffffff" stroke="#1b1a22" stroke-width="5" stroke-linejoin="round" d="M0-19L14 14 0 7-14 14z"/></svg></button>
 <p id="hint" role="status"></p>
 <div id="map" role="dialog" aria-label="Map" hidden>
 <svg id="isle" viewBox="0 0 800 800" aria-label="Island map with six biomes"></svg>
-<div id="legend"><h2>Map</h2><p id="about" aria-live="polite"></p><small>You can walk to the Grasslands and the Forest. More to come.</small><button id="shut" type="button">Close</button></div>
+<div id="legend"><h2>Map</h2><p id="about" aria-live="polite"></p><small>The white arrow is you. The Grasslands and the Forest are open.</small><button id="shut" type="button">Close</button></div>
 </div>
 </div>
 <script>
@@ -135,7 +136,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 }
 </script>
 <script type="module">
-import { makeMap, drawMap, setPlace } from './map.js';
+import { makeMap, drawMap, setYou, spotOnMap, heading } from './map.js';
 const $ = id => document.getElementById(id);
 const menu = $('menu'), box = $('game'), view = $('view'), hint = $('hint');
 let stale = false; // a newer version is on the server
@@ -143,8 +144,16 @@ let game, touch = matchMedia('(pointer: coarse)').matches, timer;
 
 // Build the warehouse while the menu is showing, so Play is instant
 let armed = false;
-const showGear = ({ equipped, scoped, looking, place }) => {
-  setPlace(place, $('mini'), $('isle'));
+// The arrow on the corner map is its own small layer, so moving it costs next to nothing
+let here = [0, 0, 0], mapSize = 0;
+const mapSizer = new ResizeObserver(([e]) => { mapSize = e.contentRect.width; });
+mapSizer.observe($('mapkey'));
+const follow = (x, z, yaw) => {
+  here = [x, z, yaw];
+  const [a, b] = spotOnMap(x, z), k = mapSize / 752; // the corner map shows 24 to 776
+  $('dart').style.transform = `translate(${(a - 24) * k}px,${(b - 24) * k}px) rotate(${heading(yaw)}deg)`;
+};
+const showGear = ({ equipped, scoped, looking }) => {
   $('slot').ariaPressed = equipped; $('scope').ariaPressed = scoped;
   $('acts').hidden = !equipped;
   $('dot').hidden = !equipped || looking;
@@ -155,7 +164,7 @@ const showGear = ({ equipped, scoped, looking, place }) => {
 };
 const ready = import('./game.js').then(async ({ createGame }) => {
   await new Promise(done => setTimeout(done, 50)); // let the menu paint first
-  game = createGame(view, $('stick'), showGear);
+  game = createGame(view, $('stick'), showGear, follow);
 });
 ready.catch(() => {});
 
@@ -194,11 +203,12 @@ $('play').addEventListener('click', async () => {
     say('The 3D view could not start. Reload the page to try again.');
   }
 });
-drawMap($('mini'), 1, 2);
+drawMap($('mini'), 1, 1.5);
 makeMap($('isle'), $('about'));
 const openMap = on => {
   if (!game || box.hidden || $('map').hidden !== on) return;
   $('map').hidden = !on;
+  if (on) setYou($('isle'), ...here);
   game.pause(on);
   if (on) {
     if (document.pointerLockElement) document.exitPointerLock();

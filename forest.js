@@ -1,132 +1,165 @@
-// The big gateway in the west fence and the pine forest behind it.
-// Returns { solids, areas, update }: boxes you can't walk through, places you can walk,
-// and update(x), which turns the light and air green as you go in.
+// The big gateway in the fence and the endless pine forest behind it.
+// Nothing is stored: every tree is worked out from its place in a grid, so the forest goes on
+// forever, stays the same when you come back, and only the part around you is drawn.
+// Returns { solids, areas, blocked, update }.
 import * as THREE from 'three';
 
 export const GATE = { x: -24, z: 10, w: 8, h: 7 };
-export const WOODS = { x0: -72, x1: -24.6, z0: -28, z1: 46 };
+const EDGE = -24.6;                       // the forest is everything past this
+const CELL = 4.4, SIGHT = 80;             // one tree per cell; how far trees are drawn
+const FENCE_STEP = 3;
 
-// Same forest every time you play
-let seed = 7;
-const rand = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-const rnd = (a, b) => a + rand() * (b - a);
+// Steady random number from 0 to 1 for a grid cell
+function hash(x, z, k) {
+  let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263) ^ Math.imul(k, 1274126177);
+  h = Math.imul(h ^ h >>> 13, 1274126177); h ^= h >>> 16;
+  h = Math.imul(h, 2246822519); h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+function treeAt(i, j) {
+  if (hash(i, j, 1) < .12) return null; // a gap now and then
+  const x = (i + .5 + (hash(i, j, 2) - .5) * .62) * CELL, z = (j + .5 + (hash(i, j, 3) - .5) * .62) * CELL;
+  if (x > EDGE - 3 || (x > -36 && Math.abs(z - GATE.z) < 4.6)) return null; // room at the fence and gate
+  const s = .85 + hash(i, j, 4) * .65;
+  return [x, 0, z, s, s * (.9 + hash(i, j, 5) * .4), hash(i, j, 6) * 6.28];
+}
+const LOG_CELL = 27;
+function logAt(i, j) {
+  const x = (i + .2 + hash(i, j, 11) * .6) * LOG_CELL, z = (j + .2 + hash(i, j, 12) * .6) * LOG_CELL;
+  return x > EDGE - 12 ? null : [x, .3, z, 1, 1, hash(i, j, 13) * 3.14];
+}
+
+// Join shapes into one, each with its own colour, so a whole tree is a single draw
+function fuse(parts) {
+  const pos = [], normal = [], color = [], c = new THREE.Color();
+  for (const [geo, tone] of parts) {
+    const g = geo.toNonIndexed(); c.set(tone);
+    pos.push(...g.attributes.position.array); normal.push(...g.attributes.normal.array);
+    for (let i = 0; i < g.attributes.position.count; i++) color.push(c.r, c.g, c.b);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  return out;
+}
 
 export function buildForest(scene, { mat, paint, hemi, tuft }) {
-  seed = 7;
   const solids = [], at = new THREE.Object3D(), tint = new THREE.Color();
   const put = (geo, m, x, y, z, parent = scene) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
-  const crowd = (geo, m, list, colors) => { // list: [x, y, z, scaleXZ, scaleY, turn, lean]
-    const o = new THREE.InstancedMesh(geo, m, list.length);
-    list.forEach(([x, y, z, s, sy = s, turn = 0, lean = 0], i) => {
-      at.position.set(x, y, z); at.scale.set(s, sy, s); at.rotation.set(lean, turn, 0); at.updateMatrix();
-      o.setMatrixAt(i, at.matrix);
-      if (colors) o.setColorAt(i, tint.set(colors[i % colors.length]));
-    });
-    scene.add(o);
+  // A set of copies that can be laid out again as you walk
+  const crowd = (geo, m, max, colors) => {
+    const o = new THREE.InstancedMesh(geo, m, max);
+    o.frustumCulled = false; o.count = 0; scene.add(o);
+    o.lay = list => {
+      o.count = Math.min(max, list.length);
+      for (let i = 0; i < o.count; i++) {
+        const [x, y, z, s, sy, turn] = list[i];
+        at.position.set(x, y, z); at.scale.set(s, sy, s); at.rotation.set(0, turn, 0); at.updateMatrix();
+        o.setMatrixAt(i, at.matrix);
+        if (colors) o.setColorAt(i, tint.set(colors[Math.floor(turn * 97) % colors.length]));
+      }
+      o.instanceMatrix.needsUpdate = true;
+      if (o.instanceColor) o.instanceColor.needsUpdate = true;
+      o.computeBoundingSphere(); // bullets check this first
+    };
     return o;
   };
+  // Every cell within reach of a point
+  const around = (cx, cz, reach, size, make) => {
+    const list = [];
+    for (let i = Math.floor((cx - reach) / size); i <= (cx + reach) / size; i++) {
+      for (let j = Math.floor((cz - reach) / size); j <= (cz + reach) / size; j++) {
+        const t = make(i, j);
+        if (t && (t[0] - cx) ** 2 + (t[2] - cz) ** 2 < reach * reach) list.push(t);
+      }
+    }
+    return list;
+  };
 
-  /* path: warehouse door, through the gate, winding between the trees to two clearings */
-  const line = new THREE.CatmullRomCurve3([[0, 5], [-4, 8.6], [-13, 9.8], [-24, 10], [-33, 8], [-41, 15], [-51, 17], [-60, 8], [-56, -5], [-44, -13], [-36, -18]].map(([x, z]) => new THREE.Vector3(x, 0, z)));
-  const trail = line.getSpacedPoints(110);
-  const clearings = [[-51, 17, 7.5], [-36, -18, 6]];
-  const open = (x, z, gap) => clearings.some(([a, b, r]) => Math.hypot(x - a, z - b) < r) || trail.some(p => Math.hypot(p.x - x, p.z - z) < gap);
-
-  const ground = (geo, map, order) => {
-    const o = put(geo, new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: order * 2, polygonOffsetUnits: order * 40 }), 0, 0, 0);
+  /* ground */
+  const flat = (geo, extra, order) => {
+    const o = put(geo, new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: order * 2, polygonOffsetUnits: order * 40, ...extra }), 0, 0, 0);
     o.renderOrder = order; o.userData.skip = true;
     return o;
   };
-  const floor = ground(new THREE.PlaneGeometry(74, 100), paint(512, 512, (g, w, h) => {
+  const TILE = 12, WIDE = 240;
+  const litter = fade => (g, w, h) => {
     g.fillStyle = '#4b5230'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 9000; i++) { g.fillStyle = ['rgba(92,66,38,.4)', 'rgba(38,48,24,.4)', 'rgba(120,110,60,.22)'][i % 3]; g.fillRect(rnd(0, w), rnd(0, h), rnd(1, 3), rnd(1, 3)); }
-    g.globalCompositeOperation = 'destination-in'; // fade out towards the field
-    const s = g.createLinearGradient(0, 0, w, 0); s.addColorStop(.88, '#000'); s.addColorStop(1, 'transparent');
+    for (let i = 0; i < 5000; i++) { g.fillStyle = ['rgba(92,66,38,.4)', 'rgba(38,48,24,.4)', 'rgba(120,110,60,.22)'][i % 3]; g.fillRect(rnd(0, w), rnd(0, h), rnd(1, 5), rnd(1, 5)); }
+    if (!fade) return;
+    g.globalCompositeOperation = 'destination-in';
+    const s = g.createLinearGradient(0, 0, w, 0); s.addColorStop(0, '#000'); s.addColorStop(1, 'transparent');
     g.fillStyle = s; g.fillRect(0, 0, w, h);
-  }), -3);
-  floor.rotation.x = -Math.PI / 2; floor.position.set(-60, -.026, 9);
+  };
+  const floor = flat(new THREE.PlaneGeometry(WIDE, WIDE), { map: paint(512, 512, litter(false), WIDE / TILE, WIDE / TILE) }, -3);
+  const rim = flat(new THREE.PlaneGeometry(6, WIDE), { map: paint(256, 512, litter(true), 1, WIDE / TILE) }, -3); // fades into the field
+  rim.material.map.wrapS = THREE.ClampToEdgeWrapping; // no thin line at its outer edge
+  floor.rotation.x = rim.rotation.x = -Math.PI / 2;
+  floor.position.y = rim.position.y = -.026;
+  const FLOOR_X = EDGE - 3 - WIDE / 2; rim.position.x = EDGE;
 
-  const pos = [], uv = [], index = [];
-  trail.forEach((p, i) => {
-    const d = line.getTangentAt(i / 110), w = 1.7;
+  // Path from the warehouse to the gate, where it fades out
+  const line = new THREE.CatmullRomCurve3([[0, 5], [-4, 8.6], [-13, 9.8], [-22, 10], [-27, 10]].map(([x, z]) => new THREE.Vector3(x, 0, z)));
+  const STEPS = 40, pos = [], uv = [], tone = [], index = [];
+  line.getSpacedPoints(STEPS).forEach((p, i) => {
+    const d = line.getTangentAt(i / STEPS), w = 1.7, a = Math.min(1, (STEPS - i) / 7);
     pos.push(p.x - d.z * w, -.02, p.z + d.x * w, p.x + d.z * w, -.02, p.z - d.x * w);
-    uv.push(0, i / 3, 1, i / 3);
+    uv.push(0, i / 4, 1, i / 4); tone.push(1, 1, 1, a, 1, 1, 1, a);
     if (i) index.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2, i * 2 + 1, i * 2 - 1);
   });
   const ribbon = new THREE.BufferGeometry();
   ribbon.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   ribbon.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  ribbon.setAttribute('color', new THREE.Float32BufferAttribute(tone, 4));
   ribbon.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
   ribbon.setIndex(index);
-  ground(ribbon, paint(128, 128, (g, w, h) => {
+  flat(ribbon, { vertexColors: true, map: paint(128, 128, (g, w, h) => {
     g.fillStyle = '#96704a'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 700; i++) { g.fillStyle = i % 2 ? 'rgba(70,48,28,.3)' : 'rgba(200,165,120,.25)'; g.fillRect(rnd(0, w), rnd(0, h), 3, 2); }
     g.globalCompositeOperation = 'destination-in';
     const s = g.createLinearGradient(0, 0, w, 0);
     s.addColorStop(0, 'transparent'); s.addColorStop(.28, '#000'); s.addColorStop(.72, '#000'); s.addColorStop(1, 'transparent');
     g.fillStyle = s; g.fillRect(0, 0, w, h);
-  }), -2);
+  }) }, -2);
 
-  /* pines */
-  const pines = [];
-  const plant = (n, x0, x1, z0, z1, gap, inside) => {
-    for (let i = 0, tries = 0; i < n && tries < n * 14; tries++) {
-      const x = rnd(x0, x1), z = rnd(z0, z1);
-      const within = x > WOODS.x0 && x < WOODS.x1 && z > WOODS.z0 && z < WOODS.z1;
-      if (within !== inside || open(x, z, 2.6) || pines.some(p => (p[0] - x) ** 2 + (p[2] - z) ** 2 < gap * gap)) continue;
-      const s = rnd(.85, 1.45);
-      pines.push([x, 0, z, s, s * rnd(.9, 1.25), rnd(0, 6.3)]); i++;
-      if (inside) solids.push([x - .3 * s, x + .3 * s, z - .3 * s, z + .3 * s]);
-    }
-  };
-  plant(270, WOODS.x0, -27.5, WOODS.z0, WOODS.z1, 2.7, true);
-  plant(190, -90, -26, -44, 62, 2.6, false);
+  /* what grows here */
   const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 9).translate(0, y, 0);
-  const greens = ['#416d49', '#375f42', '#4e7a4d', '#5b8148'];
-  crowd(new THREE.CylinderGeometry(.16, .34, 4.4, 8).translate(0, 2.1, 0), mat('#5b4131'), pines);
-  const leaf = mat('#ffffff', { roughness: 1 });
-  for (const c of [cone(2.1, 3.6, 4.6), cone(1.65, 3.2, 6.5), cone(1.1, 2.8, 8.3)]) crowd(c, leaf, pines, greens);
-
-  /* boulders mark the edge you can't pass */
-  const rocks = [], { x0, x1, z0, z1 } = WOODS;
-  const rock = (x, z) => rocks.push([x + rnd(-.4, .4), .25, z + rnd(-.4, .4), rnd(1.1, 1.7), rnd(.8, 1.4), rnd(0, 6)]);
-  for (let x = x0; x < x1; x += 2.1) { rock(x, z0 - .6); rock(x, z1 + .6); }
-  for (let z = z0; z < z1; z += 2.1) rock(x0 - .6, z);
-  for (let i = 0; i < 26; i++) {
-    const x = rnd(x0 + 2, -29), z = rnd(z0 + 2, z1 - 2);
-    if (open(x, z, 2.8)) continue;
-    const s = rnd(.4, .9); rocks.push([x, .1, z, s, s * .8, rnd(0, 6)]); solids.push([x - s * .8, x + s * .8, z - s * .8, z + s * .8]);
-  }
-  crowd(new THREE.IcosahedronGeometry(1, 1), mat('#ffffff', { roughness: 1, flatShading: true }), rocks, ['#6e6a66', '#5f6158', '#7b736b']);
-
-  /* undergrowth: grass, mushrooms, fallen logs */
-  const low = [];
-  while (low.length < 1300) { const x = rnd(x0, -25), z = rnd(z0, z1); if (!trail.some(p => Math.hypot(p.x - x, p.z - z) < 1.5)) low.push([x, -.03, z, rnd(.9, 2.1), rnd(.8, 1.9), rnd(0, 6)]); }
-  const grass = crowd(tuft, new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide }), low, ['#587a3a', '#466a38', '#6f8240']);
+  const trees = crowd(fuse([[new THREE.CylinderGeometry(.16, .34, 4.4, 8, 1, true).translate(0, 2.1, 0), '#5b4131'],
+    [cone(2.1, 3.6, 4.6), '#46724c'], [cone(1.65, 3.2, 6.5), '#4b7950'], [cone(1.1, 2.8, 8.3), '#528254']]),
+  mat('#ffffff', { roughness: 1, vertexColors: true }), 1300, ['#ffffff', '#d3ddd6', '#f3f7cf', '#e3efe0']);
+  const mushrooms = crowd(fuse([[new THREE.CylinderGeometry(.025, .035, .14, 8).translate(0, .06, 0), '#e6d8bd'],
+    [new THREE.SphereGeometry(.09, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, .12, 0), '#b8402f']]), mat('#ffffff', { vertexColors: true }), 160);
+  const LOG = 3.2;
+  const cap = s => new THREE.CircleGeometry(.33, 16).rotateY(s * Math.PI / 2).translate(s * (LOG / 2 + .005), 0, 0);
+  const logs = crowd(fuse([[new THREE.CylinderGeometry(.33, .35, LOG, 14).rotateZ(Math.PI / 2), '#5a4232'], [cap(1), '#c39a68'], [cap(-1), '#c39a68']]), mat('#ffffff', { vertexColors: true }), 40);
+  const grass = crowd(tuft, new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide }), 1700, ['#587a3a', '#466a38', '#6f8240']);
   grass.userData.skip = true; grass.raycast = () => {};
-  const caps = [];
-  for (let i = 0; i < 24; i++) { const [x, , z] = pines[i * 9], a = rnd(0, 6.3); for (let k = 0; k < 3; k++) caps.push([x + Math.cos(a + k * .5) * .65, 0, z + Math.sin(a + k * .5) * .65, rnd(.7, 1.4)]); }
-  crowd(new THREE.CylinderGeometry(.025, .035, .14, 8).translate(0, .06, 0), mat('#e6d8bd'), caps);
-  crowd(new THREE.SphereGeometry(.09, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, .12, 0), mat('#b8402f'), caps);
-  const bark = mat('#5a4232'), cut = mat('#c39a68');
-  for (const [x, z, turn, len] of [[-54.5, 20, .5, 3.4], [-48, 21.5, 2.2, 2.8], [-34, -21, 1.1, 3.2], [-39.5, 5.5, .2, 3]]) {
-    const log = new THREE.Group(); log.position.set(x, .3, z); log.rotation.y = turn; scene.add(log);
-    put(new THREE.CylinderGeometry(.33, .37, len, 14), bark, 0, 0, 0, log).rotation.z = Math.PI / 2;
-    for (const s of [-1, 1]) put(new THREE.CircleGeometry(.33, 18), cut, s * (len / 2 + .005), 0, 0, log).rotation.y = s * Math.PI / 2;
-    for (let k = -1; k <= 1; k++) { const a = x + Math.cos(turn) * k * len * .36, b = z - Math.sin(turn) * k * len * .36; solids.push([a - .4, a + .4, b - .4, b + .4]); }
-  }
 
-  /* evening light falling between the trees */
-  const beam = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, opacity: .3, map: paint(64, 128, (g, w, h) => {
-    const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, 'rgba(255,190,110,.9)'); s.addColorStop(1, 'rgba(255,190,110,0)');
+  // Evening light falling between the trees
+  const beams = crowd(new THREE.PlaneGeometry(2.6, 13).rotateZ(.42).rotateX(.35), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, opacity: .3, map: paint(64, 128, (g, w, h) => {
+    const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, 'rgba(255,190,110,0)'); s.addColorStop(.4, 'rgba(255,190,110,.85)'); s.addColorStop(1, 'rgba(255,190,110,0)');
     g.fillStyle = s; g.fillRect(0, 0, w, h);
     g.globalCompositeOperation = 'destination-in';
     const e = g.createLinearGradient(0, 0, w, 0); e.addColorStop(0, 'transparent'); e.addColorStop(.5, '#000'); e.addColorStop(1, 'transparent');
     g.fillStyle = e; g.fillRect(0, 0, w, h);
-  }) });
-  for (const [x, z, s] of [[-52, 19, 1.3], [-49, 14, 1], [-55, 15, .9], [-37, 11, 1], [-60, 4, 1.1], [-47, -11, 1], [-36, -17, 1.3], [-33, -20, .9]]) {
-    const o = put(new THREE.PlaneGeometry(2.6 * s, 13), beam, x, 6.9, z); o.rotation.set(.35, .6, .42); o.userData.skip = true;
-  }
+  }) }), 40);
+  beams.userData.skip = true; beams.raycast = () => {};
+
+  /* the field's fence carries on along the edge of the forest, as far as you walk */
+  const wood = mat('#8a6a4a'), RUN = 210;
+  const fence = dir => {
+    const g = new THREE.Group(); scene.add(g);
+    for (const y of [.5, .95]) put(new THREE.BoxGeometry(.05, .11, RUN), wood, 0, y, dir * RUN / 2, g);
+    const n = RUN / FENCE_STEP, poles = new THREE.InstancedMesh(new THREE.BoxGeometry(.14, 1.25, .14), wood, n);
+    at.rotation.set(0, 0, 0); at.scale.setScalar(1);
+    for (let i = 0; i < n; i++) { at.position.set(0, .57, dir * (i + 1) * FENCE_STEP); at.updateMatrix(); poles.setMatrixAt(i, at.matrix); }
+    g.add(poles); g.position.x = GATE.x;
+    return g;
+  };
+  const fenceUp = fence(1), fenceDown = fence(-1), FIELD_Z = [-18, 34];
 
   /* the gateway */
   const gate = new THREE.Group(); gate.position.set(GATE.x, 0, GATE.z); gate.rotation.y = Math.PI / 2; scene.add(gate); // its front faces the field
@@ -177,19 +210,66 @@ export function buildForest(scene, { mat, paint, hemi, tuft }) {
   /* air and light */
   const dusk = scene.fog.color.clone(), shade = new THREE.Color('#83845f'), day = hemi.color.clone(), dim = new THREE.Color('#e6e6bd');
   const near = scene.fog.near, distance = scene.fog.far, power = hemi.intensity;
-  let last = -1;
-  const update = x => {
+  const snap = (v, step) => Math.round(v / step) * step;
+  let last = -1, treeX = Infinity, treeZ = 0, lowX = Infinity, lowZ = 0;
+  const update = (x, z) => {
     const t = THREE.MathUtils.smoothstep(-x, -GATE.x + 1, -GATE.x + 16);
-    if (t === last) return;
-    last = t;
-    scene.fog.color.lerpColors(dusk, shade, t);
-    scene.fog.near = THREE.MathUtils.lerp(near, 9, t); scene.fog.far = THREE.MathUtils.lerp(distance, 62, t);
-    hemi.color.lerpColors(day, dim, t); hemi.intensity = power * (1 + .4 * t);
+    if (t !== last) {
+      last = t;
+      scene.fog.color.lerpColors(dusk, shade, t);
+      scene.fog.near = THREE.MathUtils.lerp(near, 9, t); scene.fog.far = THREE.MathUtils.lerp(distance, 62, t);
+      hemi.color.lerpColors(day, dim, t); hemi.intensity = power * (1 + .4 * t);
+    }
+
+    const cx = Math.min(x, -55); // from the field you look at the first stretch of forest
+    if (Math.abs(cx - treeX) > 7 || Math.abs(z - treeZ) > 7) {
+      treeX = cx; treeZ = z;
+      const near = around(cx, z, SIGHT, CELL, treeAt);
+      trees.lay(near);
+      logs.lay(around(cx, z, 60, LOG_CELL, logAt));
+      beams.lay(around(cx, z, 45, 19, (i, j) => {
+        const bx = (i + hash(i, j, 21)) * 19, bz = (j + hash(i, j, 22)) * 19;
+        return bx > EDGE - 5 ? null : [bx, 6.9, bz, .9 + hash(i, j, 23) * .5, 1, .6];
+      }));
+      const caps = [];
+      for (const [a, , b, , , turn] of near) {
+        if (turn < 5.7 || Math.hypot(a - cx, b - z) > 35) continue; // around a few of the trees
+        for (let k = 0; k < 3; k++) caps.push([a + Math.cos(turn + k * .5) * .65, 0, b + Math.sin(turn + k * .5) * .65, .8 + k * .25, .8 + k * .25, k]);
+      }
+      mushrooms.lay(caps);
+      floor.position.x = FLOOR_X + Math.min(0, snap(x - FLOOR_X, TILE));
+      floor.position.z = rim.position.z = snap(z, TILE);
+      fenceUp.position.z = FIELD_Z[1] + Math.max(0, snap(z - FIELD_Z[1] - RUN / 2, FENCE_STEP));
+      fenceDown.position.z = FIELD_Z[0] + Math.min(0, snap(z - FIELD_Z[0] + RUN / 2, FENCE_STEP));
+    }
+    const gx = Math.min(x, -40);
+    if (Math.abs(gx - lowX) > 4 || Math.abs(z - lowZ) > 4) {
+      lowX = gx; lowZ = z;
+      grass.lay(around(gx, z, 34, 1.6, (i, j) => {
+        const a = (i + hash(i, j, 31)) * 1.6, b = (j + hash(i, j, 32)) * 1.6;
+        return a > EDGE - .4 || hash(i, j, 33) < .2 ? null : [a, -.03, b, .9 + hash(i, j, 34) * 1.2, .8 + hash(i, j, 35) * 1.1, hash(i, j, 36) * 6.28];
+      }));
+    }
+  };
+
+  // Is a person of this size touching a trunk or a fallen log?
+  const blocked = (x, z, size) => {
+    if (x > EDGE) return false;
+    const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
+    for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) {
+      const t = treeAt(a, b);
+      if (t && Math.hypot(t[0] - x, t[2] - z) < size + .3 * t[3]) return true;
+    }
+    const l = logAt(Math.floor(x / LOG_CELL), Math.floor(z / LOG_CELL));
+    if (!l) return false;
+    const dx = x - l[0], dz = z - l[2], c = Math.cos(l[5]), s = Math.sin(l[5]);
+    const along = Math.max(-LOG / 2, Math.min(LOG / 2, dx * c - dz * s));
+    return Math.hypot(dx - along * c, dz + along * s) < size + .33;
   };
 
   const areas = [
-    [WOODS.x0 + 1.2, WOODS.x1 - .3, WOODS.z0 + 1.2, WOODS.z1 - 1.2],
+    [-Infinity, EDGE - .3, -Infinity, Infinity],
     [GATE.x - 2, GATE.x + 2, GATE.z - GATE.w / 2, GATE.z + GATE.w / 2],
   ];
-  return { solids, areas, update };
+  return { solids, areas, blocked, update };
 }
