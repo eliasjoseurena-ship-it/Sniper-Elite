@@ -33,6 +33,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #view{display:block;width:100%;height:100%;touch-action:none;outline:0}
 #exit{position:absolute;left:calc(16px + var(--l));top:calc(16px + var(--t));min-height:44px;font-size:18px;padding:.5em 1em;color:#fff3df;background:#1b1a22cc;box-shadow:none}
 #exit:hover{background:#3b3946}
+#kills{position:absolute;left:calc(16px + var(--l));top:calc(68px + var(--t));margin:0;font:400 20px/1.2 "Saira Stencil One",Impact,sans-serif;color:#fff3dc;text-shadow:0 2px 0 #1b1a22,0 0 8px #1b1a22;pointer-events:none}
 #mapkey{--size:clamp(104px,30vmin,170px);position:absolute;right:calc(12px + var(--r));top:calc(12px + var(--t));width:var(--size);height:var(--size);padding:0;background:none;box-shadow:none;border-radius:50%}
 #mapkey svg{display:block;width:100%;height:100%}
 #mapkey text,#mini .you{display:none}
@@ -54,7 +55,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 #hint.fade{opacity:0}
 #biome{position:absolute;left:50%;top:calc(20px + var(--t));transform:translateX(-50%);margin:0;white-space:nowrap;font:400 clamp(22px,6.4vmin,40px)/1.2 "Saira Stencil One",Impact,sans-serif;color:#fff3dc;text-shadow:0 2px 0 #1b1a22,0 0 10px #1b1a22;pointer-events:none;opacity:0;transition:opacity .7s}
 #biome.on{opacity:1;transition-duration:.15s}
-@media(max-width:640px){#biome{top:calc(84px + var(--t))}}
+@media(max-width:640px){#biome{top:calc(92px + var(--t) + clamp(104px,30vmin,170px))}}
 #stick{display:none;position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border:3px solid #fff3df99;border-radius:50%;background:#1b1a2255;pointer-events:none}
 #stick.on{display:block}
 #stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#fff3dfcc}
@@ -126,6 +127,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <div id="acts" hidden><button id="scope" type="button" aria-pressed="false">Scope</button><button id="shoot" type="button">Shoot</button></div>
 </div>
 <button id="exit" type="button">Menu</button>
+<p id="kills">Kills: <span id="count">0</span></p>
 <button id="mapkey" type="button" aria-label="Open the big map"><svg id="mini" viewBox="24 24 752 752" aria-hidden="true"></svg><svg id="dart" viewBox="-20 -24 40 44" aria-hidden="true"><path fill="#ffffff" stroke="#1b1a22" stroke-width="5" stroke-linejoin="round" d="M0-19L14 14 0 7-14 14z"/></svg></button>
 <p id="hint" role="status"></p>
 <p id="biome" role="status"></p>
@@ -158,6 +160,14 @@ let armed = false;
 let here = [0, 0, 0], mapSize = 0;
 const mapSizer = new ResizeObserver(([e]) => { mapSize = e.contentRect.width; });
 mapSizer.observe($('mapkey'));
+// Kills are remembered on this device
+let kills = 0;
+try { kills = parseInt(localStorage.getItem('kills'), 10) || 0; } catch { /* no storage: count this visit only */ }
+$('count').textContent = kills;
+const scored = () => {
+  $('count').textContent = ++kills;
+  try { localStorage.setItem('kills', kills); } catch { /* same */ }
+};
 const ouch = out => {
   const flash = $('ouch');
   flash.className = ''; void flash.offsetWidth; // restart the fade
@@ -190,7 +200,7 @@ const showGear = ({ equipped, scoped, looking }) => {
 };
 const ready = import('./game.js').then(async ({ createGame }) => {
   await new Promise(done => setTimeout(done, 50)); // let the menu paint first
-  game = createGame(view, $('stick'), showGear, follow, ouch);
+  game = createGame(view, $('stick'), showGear, follow, ouch, scored);
 });
 ready.catch(() => {});
 

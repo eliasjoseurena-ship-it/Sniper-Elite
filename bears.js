@@ -44,7 +44,7 @@ function shapes() {
   return { torso, head, jaw, front: upper(.185), hind: upper(.225), lower };
 }
 
-export function makeBears(scene, { mat, paint, blocked, hurt }) {
+export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
   const G = shapes(), fur = mat('#ffffff', { roughness: 1, vertexColors: true });
   const shadeMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -60, map: paint(64, 64, g => {
     const s = g.createRadialGradient(32, 32, 4, 32, 32, 32);
@@ -235,7 +235,7 @@ export function makeBears(scene, { mat, paint, blocked, hurt }) {
     if (b.mood === 'dead') return;
     b.health -= mesh.userData.part === 'head' ? 100 : 55;
     b.struck = true;                       // it reacts to the hit, not the noise
-    if (b.health <= 0) { b.side = random() < .5 ? -1 : 1; b.fall = 0; say(b, me, 'moan'); enter(b, 'dead'); return; }
+    if (b.health <= 0) { b.side = random() < .5 ? -1 : 1; b.fall = 0; say(b, me, 'moan'); enter(b, 'dead'); killed(); return; }
     b.hurtLeg = .72; say(b, me, 'roar');
     enter(b, hypot(b.x - me.x, b.z - me.z) < LOST && me.x < HOME ? 'charge' : 'flee');
   };

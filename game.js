@@ -1,8 +1,8 @@
 // First-person warehouse with a working mirror.
-// createGame(canvas, stick, onGear, onMove, onHurt) builds everything up front and returns
+// createGame(canvas, stick, onGear, onMove, onHurt, onKill) builds everything up front and returns
 // { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking }) reports changes;
 // onMove(x, z, yaw) says where you are, every frame; onHurt(out) that a bear got you
-// (out: you passed out and wake up in the warehouse); `looking` is true while the eye is at the scope.
+// (out: you passed out and wake up in the warehouse); onKill() that you dropped a bear; `looking` is true while the eye is at the scope.
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 import { makeRifle, MUZZLE } from './rifle.js';
@@ -65,7 +65,7 @@ function sunset(g, w, h) {
   g.lineTo(w, h); g.fill();
 }
 
-export function createGame(canvas, stick, onGear, onMove, onHurt) {
+export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -343,7 +343,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt) {
 
   /* ---------- bears ---------- */
   let wounds = 0, healing = 0, asleep = 0, shove = 0, shoveX = 0, shoveZ = 0;
-  const bears = makeBears(scene, { mat, paint, blocked, hurt(x, z) {
+  const bears = makeBears(scene, { mat, paint, blocked, killed: onKill, hurt(x, z) {
     if (asleep) return;
     wounds++; healing = 0;
     shove = 1; shoveX = x; shoveZ = z; kick = 3;
