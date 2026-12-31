@@ -2,21 +2,25 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sniper Elite</title>
 <meta name="claude:search" content="Sniper Elite, a first-person 3D game. The main menu shows the title and a green Play button over an illustrated dusk valley with a sniper on a ridge. Play puts you inside a small 3D warehouse with crates, shelves and a working mirror that shows your character. Walk and look around with keyboard and mouse or with touch controls.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sniper Elite">
 <meta name="theme-color" content="#70323f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Stencil+One&display=swap">
 <style>
 *{box-sizing:border-box}
-html,body{height:100%}
+:root{--t:env(safe-area-inset-top,0px);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px);--l:env(safe-area-inset-left,0px);--full:100%}
+@media(display-mode:standalone),(display-mode:fullscreen){:root{--full:100vh}}
+html,body{height:var(--full)}
 body{margin:0;color-scheme:dark;background:#1b1a22;color:#fff3df;overflow:hidden}
-svg{position:fixed;inset:0;width:100%;height:100%}
-main{position:relative;height:100%;padding:clamp(40px,13vh,130px) 16px 0;display:flex;flex-direction:column;align-items:center;gap:clamp(20px,4vh,40px)}
+svg{position:fixed;left:0;top:0;width:100%;height:var(--full)}
+main{position:fixed;left:0;top:0;width:100%;height:var(--full);padding:max(clamp(40px,13vh,130px),calc(var(--t) + 24px)) calc(16px + var(--r)) 0 calc(16px + var(--l));display:flex;flex-direction:column;align-items:center;gap:clamp(20px,4vh,40px)}
 h1,button{font-family:"Saira Stencil One",Impact,"Arial Narrow",sans-serif;font-weight:400;text-transform:uppercase;line-height:1}
 h1{margin:0;font-size:clamp(44px,min(11vw,17vh),128px);text-align:center;text-shadow:0 4px 0 #5b2c33}
 button{font-size:clamp(26px,4.5vh,38px);color:#06250f;background:#35d05b;border:0;border-radius:6px;padding:.45em 1.7em;min-height:56px;box-shadow:0 6px 0 #14762f;cursor:pointer;touch-action:manipulation}
@@ -24,13 +28,13 @@ button:hover{background:#52e476}
 button:active{transform:translateY(4px);box-shadow:0 2px 0 #14762f}
 button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 [hidden]{display:none!important}
-#game{position:fixed;inset:0;background:#1b1a22;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#game{position:fixed;left:0;top:0;width:100%;height:var(--full);background:#1b1a22;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #view{display:block;width:100%;height:100%;touch-action:none;outline:0}
-#exit{position:absolute;left:16px;top:16px;min-height:44px;font-size:18px;padding:.5em 1em;color:#fff3df;background:#1b1a22cc;box-shadow:none}
+#exit{position:absolute;left:calc(16px + var(--l));top:calc(16px + var(--t));min-height:44px;font-size:18px;padding:.5em 1em;color:#fff3df;background:#1b1a22cc;box-shadow:none}
 #exit:hover{background:#3b3946}
-#hint{position:absolute;left:50%;top:76px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:8px 14px;border-radius:6px;background:#1b1a22cc;font:16px/1.4 system-ui,sans-serif;text-align:center;pointer-events:none}
-#stick{display:none;position:absolute;left:90px;top:auto;bottom:-10px;width:120px;height:120px;margin:-60px 0 0 -60px;border:3px solid #fff3df99;border-radius:50%;background:#1b1a2255;pointer-events:none;opacity:.6}
-#stick:not(.on){margin-top:0;bottom:36px}
+#hint{position:absolute;left:50%;top:calc(76px + var(--t));transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:8px 14px;border-radius:6px;background:#1b1a22cc;font:16px/1.4 system-ui,sans-serif;text-align:center;pointer-events:none}
+#stick{display:none;position:absolute;left:calc(90px + var(--l));top:auto;width:120px;height:120px;margin:-60px 0 0 -60px;border:3px solid #fff3df99;border-radius:50%;background:#1b1a2255;pointer-events:none;opacity:.6}
+#stick:not(.on){margin-top:0;bottom:calc(36px + var(--b))}
 #stick.on{opacity:1}
 #stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#fff3dfcc}
 .touch #stick{display:block}
@@ -90,6 +94,7 @@ button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
 <script type="module">
 const $ = id => document.getElementById(id);
 const menu = $('menu'), box = $('game'), view = $('view'), hint = $('hint');
+let stale = false; // a newer version is on the server
 let game, touch = matchMedia('(pointer: coarse)').matches, timer;
 
 // Fetch the 3D code while the menu is showing, so Play feels instant
@@ -130,8 +135,33 @@ $('exit').addEventListener('click', () => {
   game?.stop();
   if (document.pointerLockElement) document.exitPointerLock();
   box.hidden = true; menu.hidden = false;
+  if (stale) location.reload();
   $('play').focus({ preventScroll: true });
 });
+// Self-updating: when the website changes, reload, but never in the middle of a game
+if (/(\.github\.io|^localhost)$/.test(location.hostname)) {
+  navigator.serviceWorker?.register('sw.js').catch(() => {});
+  const stamp = async () => (await Promise.all(['./', 'game.js'].map(async f => {
+    const res = await fetch(f, { method: 'HEAD', cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    return res.headers.get('etag') || res.headers.get('last-modified');
+  }))).join();
+  let mine;
+  const check = async () => {
+    if (document.hidden) return;
+    try {
+      const now = await stamp();
+      mine ??= now;
+      if (now === mine) return;
+      stale = true;
+      if (box.hidden) location.reload();
+    } catch { /* offline: try again later */ }
+  };
+  check();
+  document.addEventListener('visibilitychange', check);
+  addEventListener('pageshow', check);
+  setInterval(check, 60000);
+}
 document.addEventListener('pointerlockchange', () => { if (!box.hidden && game && !touch) controls(); });
 </script>
 </body>
