@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sniper Elite</title>
+<meta name="claude:search" content="Main menu screen for a sniper shooting game called Sniper Elite. Shows the title with a green Play button under it, over an illustrated dusk mountain valley with a sniper lying on a ridge. The Play button is a placeholder and does not start anything yet.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Stencil+One&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;color-scheme:dark;background:#1b1a22;color:#fff3df;overflow:hidden}
+svg{position:fixed;inset:0;width:100%;height:100%}
+main{position:relative;height:100%;padding:clamp(40px,13vh,130px) 16px 0;display:flex;flex-direction:column;align-items:center;gap:clamp(20px,4vh,40px)}
+h1,button{font-family:"Saira Stencil One",Impact,"Arial Narrow",sans-serif;font-weight:400;text-transform:uppercase;line-height:1}
+h1{margin:0;font-size:clamp(44px,min(11vw,17vh),128px);text-align:center;text-shadow:0 4px 0 #5b2c33}
+button{font-size:clamp(26px,4.5vh,38px);color:#06250f;background:#35d05b;border:0;border-radius:6px;padding:.45em 1.7em;min-height:56px;box-shadow:0 6px 0 #14762f;cursor:pointer;touch-action:manipulation}
+button:hover{background:#52e476}
+button:active{transform:translateY(4px);box-shadow:0 2px 0 #14762f}
+button:focus-visible{outline:3px solid #fff3df;outline-offset:5px}
+</style>
+</head>
+<body>
+<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#70323f"/><stop offset=".72" stop-color="#ee8a55"/></linearGradient>
+<linearGradient id="mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a94e4b"/><stop offset="1" stop-color="#d47752"/></linearGradient>
+</defs>
+<path fill="url(#sky)" d="M0 0h1600v900H0z"/>
+<circle cx="930" cy="520" r="92" fill="#ffd49a"/>
+<path fill="#c96551" d="M0 560C120 530 180 450 270 440S420 540 520 535 660 470 740 490 860 580 960 570 1130 450 1230 430 1420 530 1600 480V900H0z"/>
+<path fill="url(#mist)" d="M0 640C130 600 210 520 320 530S500 630 640 620 830 590 930 625 1140 590 1260 550 1460 590 1600 560V900H0z"/>
+<path fill="#74374a" d="M0 700C160 650 260 640 400 670S680 710 820 690 1100 700 1240 660 1470 640 1600 670V900H0z"/>
+<g id="trees" fill="#4a2839"></g>
+<path fill="#4a2839" d="M0 770C200 720 420 750 640 760S1180 760 1320 735 1500 730 1600 740V900H0z"/>
+<!-- ridge -->
+<path fill="#1b1a22" d="M0 830C140 800 300 800 430 790L560 768 700 762 890 766 960 778 1010 812 1090 838C1260 850 1430 838 1600 850V900H0z"/>
+<path fill="none" stroke="#a5564c" stroke-width="3" d="M560 768L700 762 890 766 960 778 1010 812 1090 838"/>
+<!-- sniper lying prone, aiming right -->
+<g fill="#1b1a22" stroke-linejoin="round">
+<path d="M566 768L572 744Q577 737 586 743L592 751 660 741Q690 724 722 727L768 712Q790 703 806 712L818 730 838 748 832 764 796 766 772 756 720 767z"/>
+<path d="M797 716Q792 688 812 678 834 670 847 684L858 690 853 696 852 710Q842 722 824 721z"/>
+<path d="M800 722L838 712 856 706 912 706 914 712 1004 712V708H1024V721H1004L914 720 902 727 872 727 864 744 854 744 856 728 838 729 806 742z"/>
+<path d="M850 692H862L868 695H890L896 690H912V704H896L890 701H868L862 703H850zM872 700h5v8h-5zM888 700h5v8h-5z"/>
+<path d="M926 718L914 768H919L931 720 946 770H951L935 718z"/>
+<path d="M822 730L852 752 884 728 890 736 856 766 830 762z"/>
+</g>
+<g fill="none" stroke="#f0a06c" stroke-width="2.5" stroke-linecap="round">
+<path d="M592 750L660 740Q690 723 722 726L768 711Q784 704 796 707M798 692Q802 681 813 677 833 670 847 683M914 712H1002M898 690H911"/>
+</g>
+</svg>
+<main>
+<h1>Sniper Elite</h1>
+<!-- Placeholder: Play is not wired to anything yet -->
+<button id="play" type="button">Play</button>
+</main>
+<script>
+{
+  // Pine trees along the middle ridge: x position and height
+  let out = '';
+  for (let i = 0; i < 46; i++) {
+    const x = i * 36 + (i * 17) % 23, h = 50 + (i * 37) % 48, b = 775, w = h * .24;
+    out += `<path d="M${x} ${b - h}l${w * .6} ${h * .4}h${-w * .25}l${w * .65} ${h * .6}h${-w * 2}l${w * .65} ${-h * .6}h${-w * .25}z"/>`;
+  }
+  document.getElementById('trees').innerHTML = out;
+}
+</script>
+</body>
+</html>
