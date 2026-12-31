@@ -45,7 +45,7 @@ nav{display:flex;flex-direction:column;align-items:center;gap:clamp(20px,4vh,40p
 .rows [type=checkbox]:checked{background:#1f9a43}
 .rows [type=checkbox]:checked::after{transform:translateX(24px)}
 .rows input:focus-visible{outline:3px solid #fff3df;outline-offset:3px}
-@media(max-height:500px){nav{flex-direction:row}#gear{min-height:56px}#settings{gap:8px;padding-top:calc(8px + var(--t));padding-bottom:calc(14px + var(--b))}#settings h2{font-size:28px}.rows label{min-height:46px}}
+@media(max-height:500px){main{padding-top:calc(var(--t) + 5vh);gap:12px}#by{margin-top:.2em}nav{gap:14px}#play{min-height:50px}#gear{font-size:19px;min-height:44px;padding-block:0}#settings{gap:8px;padding-top:calc(8px + var(--t));padding-bottom:calc(14px + var(--b))}#settings h2{font-size:28px}.rows label{min-height:46px}}
 [hidden]{display:none!important}
 #game[hidden]{display:block!important;visibility:hidden} /* keeps its size so the first frame can be drawn early */
 #game{position:fixed;left:0;top:0;width:100%;height:var(--full);background:#1b1a22;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}

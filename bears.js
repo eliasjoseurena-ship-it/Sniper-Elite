@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import { fuse } from './forest.js';
 import { bearVoice } from './sound.js';
 
-const COUNT = 4, NEAR = 42, LOST = 60, HOME = -29;              // they stay in the forest: x below this
-const START = [[-58, 13], [-74, -16], [-88, 40], [-118, 8]];
+const COUNT = 10, NEAR = 42, LOST = 60, HOME = -29;              // they stay in the forest: x below this
+const START = [[-58, 13], [-74, -16], [-88, 40], [-118, 8], [-52, 56], [-46, -46], [-98, -48], [-122, 62], [-66, 92], [-82, -86]];
 const { sin, cos, abs, max, min, hypot, random, PI } = Math;
 const rnd = (a, b) => a + random() * (b - a);
 const clamp = (v, a, b) => max(a, min(b, v));
@@ -224,6 +224,7 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
         pose(b, {}, dt);
       } else if (d > 145 && me.x < HOME) wanderIn(b, me); // you've walked away: meet a new one instead
       else pose(b, think(b, me, dt), dt);
+      b.root.visible = d < 108 || me.x > HOME; // the haze hides them beyond that
     }
   };
 
