@@ -362,22 +362,27 @@ export function createGame(canvas, stick, onGear) {
 
   /* ---------- input ---------- */
   const keys = new Set();
-  const touch = { move: null, look: null, x: 0, y: 0 };
+  const touch = { move: null, looks: new Map(), x: 0, y: 0 }; // looks: every finger that turns the camera
   let yaw = 0, pitch = 0, px = 0, pz = 0, step = 0, sway = 0, playing = false, last = 0;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const MOVES = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
   const turn = (dx, dy, k) => {
-    if (looking) k /= ZOOM;
+    if (looking) k /= 2; // steadier through the scope, but still quick enough for a thumb
     yaw -= dx * k;
     pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * k));
   };
   const lock = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* dragging still works */ } };
-  const release = () => {
-    keys.clear();
-    touch.move = touch.look = null; touch.x = touch.y = 0;
+  const letGo = () => {
+    touch.move = null; touch.looks.clear(); touch.x = touch.y = 0;
     stick.classList.remove('on'); stick.removeAttribute('style');
     stick.firstElementChild.style.transform = '';
+  };
+  const release = () => { keys.clear(); letGo(); };
+  const trackLook = e => {
+    // The first finger down means no other finger is really there: drop any the phone never reported lifting
+    if (e.isPrimary) letGo();
+    touch.looks.set(e.pointerId, { x: e.clientX, y: e.clientY });
   };
 
   addEventListener('keydown', e => {
@@ -398,42 +403,44 @@ export function createGame(canvas, stick, onGear) {
       else if (e.button === 2) scope();
       return;
     }
-    canvas.setPointerCapture(e.pointerId);
+    if (e.isPrimary) letGo();
     if (e.clientX < innerWidth / 2 && !touch.move) {
       touch.move = { id: e.pointerId, x: e.clientX, y: e.clientY };
       stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px'; stick.style.bottom = 'auto';
       stick.classList.add('on');
-    } else if (!touch.look) touch.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    } else trackLook(e);
   });
-  canvas.addEventListener('pointermove', e => {
+  // Followed on the window, so a drag counts wherever it began (buttons too)
+  addEventListener('pointermove', e => {
+    if (!playing) return;
     if (e.pointerType === 'mouse') {
       const locked = document.pointerLockElement === canvas;
       if ((locked || e.buttons & 1) && Math.abs(e.movementX) < 300 && Math.abs(e.movementY) < 300) turn(e.movementX, e.movementY, .0023);
       return;
     }
-    const { move, look } = touch;
+    const { move } = touch, look = touch.looks.get(e.pointerId);
     if (move?.id === e.pointerId) {
       let dx = (e.clientX - move.x) / 50, dy = (e.clientY - move.y) / 50;
       const l = Math.hypot(dx, dy);
       if (l > 1) { dx /= l; dy /= l; }
       touch.x = dx; touch.y = dy;
       stick.firstElementChild.style.transform = `translate(${dx * 36}px,${dy * 36}px)`;
-    } else if (look?.id === e.pointerId) {
+    } else if (look) {
       turn(e.clientX - look.x, e.clientY - look.y, .0055);
       look.x = e.clientX; look.y = e.clientY;
     }
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   const lift = e => {
-    if (touch.look?.id === e.pointerId) touch.look = null;
+    touch.looks.delete(e.pointerId);
     if (touch.move?.id === e.pointerId) {
       touch.move = null; touch.x = touch.y = 0;
       stick.classList.remove('on'); stick.removeAttribute('style');
       stick.firstElementChild.style.transform = '';
     }
   };
-  canvas.addEventListener('pointerup', lift);
-  canvas.addEventListener('pointercancel', lift);
+  addEventListener('pointerup', lift);
+  addEventListener('pointercancel', lift);
 
   /* ---------- movement ---------- */
   const free = (x, z) => Math.abs(x) < W / 2 - RADIUS - .1 && Math.abs(z) < D / 2 - RADIUS - .2;
@@ -525,14 +532,11 @@ export function createGame(canvas, stick, onGear) {
       renderer.setAnimationLoop(null);
     },
     equip() { wakeSound(); equip(); },
-    scope,
-    // Holding the shoot button and dragging keeps aiming
+    // Holding either button and dragging keeps aiming
+    scope(e) { scope(); if (e?.pointerType === 'touch') trackLook(e); },
     shoot(e) {
       wakeSound(); shoot();
-      if (e?.pointerType === 'touch' && !touch.look) {
-        canvas.setPointerCapture(e.pointerId);
-        touch.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      }
+      if (e?.pointerType === 'touch') trackLook(e);
     },
   };
 }
