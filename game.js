@@ -1,6 +1,6 @@
 // First-person warehouse with a working mirror.
 // createGame(canvas, stick, onGear) builds everything up front and returns
-// { start, stop, equip, shoot, scope }. onGear({ equipped, scoped, looking }) reports gear
+// { start, stop, pause, equip, shoot, scope }. onGear({ equipped, scoped, looking }) reports gear
 // changes; `looking` is true while the eye is at the scope.
 import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
@@ -530,6 +530,12 @@ export function createGame(canvas, stick, onGear) {
       playing = false;
       release();
       renderer.setAnimationLoop(null);
+    },
+    // Freeze while something covers the view; everything stays as it was
+    pause(on) {
+      playing = !on; last = 0;
+      release();
+      renderer.setAnimationLoop(on ? null : tick);
     },
     equip() { wakeSound(); equip(); },
     // Holding either button and dragging keeps aiming
