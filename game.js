@@ -9,6 +9,7 @@ import { Reflector } from './vendor/three/Reflector.js';
 import { makeRifle, MUZZLE } from './rifle.js';
 import { makeLegs } from './legs.js';
 import { makeBears } from './bears.js';
+import { makeBlood } from './blood.js';
 import { buildOutside } from './outside.js';
 import { gunshot, boltClick, doorRumble, wakeSound } from './sound.js';
 
@@ -313,6 +314,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     g.fillStyle = s; g.fillRect(0, 0, 64, 64);
   }) }));
   puff.userData.skip = true; scene.add(puff);
+  const blood = makeBlood(scene, paint);
   const ray = new THREE.Raycaster(), Z = new THREE.Vector3(0, 0, 1);
 
   function punch() {
@@ -320,12 +322,11 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     ray.setFromCamera(new THREE.Vector2(0, 0), camera);
     const hit = ray.intersectObjects(scene.children, true).find(h => h.object.isMesh && !h.object.userData.skip);
     if (!hit) return;
-    if (hit.object.userData.bear) { // a tuft of fur, no hole
+    if (hit.object.userData.bear) { // blood, no hole
       bears.shot(hit.object, { x: px, z: pz });
-      puff.material.color.set('#9a7350'); puff.position.copy(hit.point); puffAge = 0;
+      blood.spray(hit.point, ray.ray.direction, hit.object.userData.part === 'head');
       return;
     }
-    puff.material.color.set('#ffffff');
     const n = hit.face.normal.clone();
     if (hit.instanceId !== undefined) { // one of many copies: allow for its own turn and size
       const m = new THREE.Matrix4(); hit.object.getMatrixAt(hit.instanceId, m); n.transformDirection(m);
@@ -567,6 +568,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     updateGear(dt);
     updateDoor(dt);
     updateWorld(px, pz);
+    blood.update(dt);
     bears.update(dt, { x: px, z: pz, pace: Math.min(1, l) * (scoped ? .4 : 1) });
     updateHurt(dt);
     onMove(px, pz, yaw);
@@ -607,7 +609,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   const spawn = () => {
     px = SPAWN.x; pz = SPAWN.z; yaw = SPAWN.yaw; pitch = -.06; step = sway = last = 0;
     equipped = scoped = looking = false;
-    aim = wait = kick = 0; flashAge = puffAge = 9;
+    aim = wait = kick = 0; flashAge = puffAge = 9; blood.clear();
     scene.remove(...holes); holes.length = 0;
     wounds = asleep = shove = 0; bears.reset();
     doorAge = doorOpen = 0; rumbled = false;
@@ -634,6 +636,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   // (rifle, flash and bullet marks included, so the first shot doesn't stutter either)
   spawn(); resize();
   equipped = true; draw = 1; flashAge = puffAge = 0;
+  blood.spray(new THREE.Vector3(0, 1.6, -1), new THREE.Vector3(0, 0, -1));
   for (const m of [holeMat, crackMat]) { const h = new THREE.Mesh(holeGeo, m); h.position.set(0, 1.6, -1); h.userData.age = 0; scene.add(h); holes.push(h); }
   tick(0);
   yaw = Math.PI; tick(0); // and the views outside

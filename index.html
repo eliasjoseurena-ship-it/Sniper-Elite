@@ -292,7 +292,7 @@ $('exit').addEventListener('click', () => {
 // Self-updating: when the website changes, reload, but never in the middle of a game
 if (/(\.github\.io|^localhost)$/.test(location.hostname)) {
   navigator.serviceWorker?.register('sw.js').catch(() => {});
-  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js', 'outside.js', 'forest.js', 'bears.js'].map(async f => {
+  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js', 'outside.js', 'forest.js', 'bears.js', 'blood.js'].map(async f => {
     const res = await fetch(f, { method: 'HEAD', cache: 'no-store' });
     if (!res.ok) throw new Error(res.status);
     return res.headers.get('etag') || res.headers.get('last-modified');
