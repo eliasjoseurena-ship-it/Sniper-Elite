@@ -78,7 +78,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#1b1a22');
-  const camera = new THREE.PerspectiveCamera(70, 1, .1, 230);
+  const camera = new THREE.PerspectiveCamera(70, 1, .1, 1700);
   camera.rotation.order = 'YXZ';
 
   const mat = (color, more = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...more });

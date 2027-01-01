@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { buildForest, GATE } from './forest.js';
 import { buildArctic, ICE_GATE } from './arctic.js';
+import { hash, around, crowdIn, fuse } from './forest.js';
+import { makePieces, farMaterial, VIEW } from './far.js';
 
 export const FIELD = { x0: -24, x1: 24, z0: -18, z1: 34 }; // inside the fence
 const SUN = new THREE.Vector3(-.62, .2, .76).normalize();  // direction towards the sun
@@ -19,8 +21,8 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   /* sky; everything far away moves along once you leave the field, so you never reach it */
   const distant = new THREE.Group(); scene.add(distant);
   const dusk = '#e9a07a';
-  scene.fog = new THREE.Fog(dusk, 30, 150);
-  const sky = put(new THREE.SphereGeometry(190, 32, 24), new THREE.MeshBasicMaterial({
+  scene.fog = new THREE.Fog(dusk, 45, VIEW);
+  const sky = put(new THREE.SphereGeometry(1550, 32, 24), new THREE.MeshBasicMaterial({
     side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false,
     map: paint(8, 512, (g, w, h) => {
       const s = g.createLinearGradient(0, 0, 0, h);
@@ -29,12 +31,12 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
     }),
   }), 0, 0, 0, distant);
   sky.renderOrder = -6;
-  const sun = put(new THREE.CircleGeometry(15, 48), new THREE.MeshBasicMaterial({ color: '#ffe3b0', fog: false, depthWrite: false, toneMapped: false }), ...SUN.clone().multiplyScalar(180), distant);
+  const sun = put(new THREE.CircleGeometry(122, 48), new THREE.MeshBasicMaterial({ color: '#ffe3b0', fog: false, depthWrite: false, toneMapped: false }), ...SUN.clone().multiplyScalar(1480), distant);
   sun.lookAt(0, 0, 0); sun.renderOrder = -4;
   for (const o of [sky, sun]) { o.userData.skip = true; o.raycast = () => {}; }
 
   // The Arctic's cold sky fades in over the sunset
-  const cold = put(new THREE.SphereGeometry(189, 32, 24), new THREE.MeshBasicMaterial({
+  const cold = put(new THREE.SphereGeometry(1500, 32, 24), new THREE.MeshBasicMaterial({
     side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false, transparent: true,
     map: paint(8, 512, (g, w, h) => {
       const s = g.createLinearGradient(0, 0, 0, h);
@@ -44,14 +46,25 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   }), 0, 0, 0, distant);
   cold.renderOrder = -5; cold.userData.skip = true; cold.raycast = () => {};
 
+  // Haze where the land meets the sky, always the colour of the air
+  const haze = put(new THREE.CylinderGeometry(1470, 1470, 420, 48, 1, true), new THREE.MeshBasicMaterial({
+    side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false, transparent: true,
+    map: paint(8, 256, (g, w, h) => {
+      const s = g.createLinearGradient(0, 0, 0, h);
+      s.addColorStop(0, 'rgba(255,255,255,0)'); s.addColorStop(.28, 'rgba(255,255,255,.35)'); s.addColorStop(.49, '#fff'); s.addColorStop(1, '#fff');
+      g.fillStyle = s; g.fillRect(0, 0, w, h);
+    }),
+  }), 0, 0, 0, distant);
+  haze.renderOrder = -4; haze.userData.skip = true; haze.raycast = () => {};
+
   /* ground and hills */
-  const field = new THREE.Mesh(new THREE.CircleGeometry(170, 48), mat('#ffffff', { roughness: 1, map: paint(512, 512, (g, w, h) => {
+  const field = new THREE.Mesh(new THREE.CircleGeometry(420, 64), mat('#ffffff', { roughness: 1, map: paint(512, 512, (g, w, h) => {
     g.fillStyle = '#7d9c46'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 9000; i++) {
       g.fillStyle = ['rgba(60,90,30,.25)', 'rgba(190,200,100,.2)', 'rgba(110,140,60,.3)'][i % 3];
       g.fillRect(rnd(0, w), rnd(0, h), 2, rnd(2, 7));
     }
-  }, 60, 60) }));
+  }, 148, 148) }));
   field.rotation.x = -Math.PI / 2; field.position.y = -.03; scene.add(field);
   // Dirt in front of the door
   const dirt = put(new THREE.PlaneGeometry(6, 9), new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 1, map: paint(256, 256, g => {
@@ -61,15 +74,14 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   }) }), 0, -.02, D / 2 + 4.3);
   dirt.rotation.x = -Math.PI / 2; dirt.userData.skip = true; dirt.renderOrder = -2;
 
-  const ball = new THREE.SphereGeometry(1, 40, 20);
-  const green = mat('#6d8f43'), far = mat('#8a4f56'), farther = mat('#a96158');
-  for (const [m, dist, tall, wide, n, turn] of [[green, 78, 9, 26, 11, 0], [far, 112, 24, 34, 11, .3], [farther, 145, 38, 40, 12, .1]]) {
-    for (let i = 0; i < n; i++) {
-      const a = turn + i / n * Math.PI * 2;
-      if (m === green && (Math.sin(a) < -.35 || Math.cos(a) > .3)) continue; // the forest or the Arctic is there
-      put(ball, m, Math.sin(a) * dist, -2, Math.cos(a) * dist, distant).scale.set(wide * rnd(.85, 1.2), tall * rnd(.6, 1.15), wide * .7);
-    }
-  }
+  // Rolling hills in the grassland beyond the fence, standing still like the real thing
+  const HILL = 120, grassy = (x, z, edge) => x > FIELD.x0 + edge && z < FIELD.z1 - edge &&
+    (x > FIELD.x1 + edge || z < FIELD.z0 - edge); // the field itself stays flat
+  const hillAt = (i, j) => {
+    const x = (i + .15 + hash(i, j, 91) * .7) * HILL, z = (j + .15 + hash(i, j, 92) * .7) * HILL, s = 42 + hash(i, j, 93) * 34;
+    return hash(i, j, 94) < .2 || !grassy(x, z, s + 22) ? null : [x, -1.5, z, s, 7 + hash(i, j, 95) * 17, 0];
+  };
+  const hills = crowdIn(scene)(new THREE.SphereGeometry(1, 36, 12, 0, Math.PI * 2, 0, Math.PI / 2), farMaterial(mat('#7a9945', { roughness: 1 }), .5), 130);
 
   /* long evening shadows, painted on the ground */
   const shadow = new THREE.MeshBasicMaterial({ color: '#1d2414', transparent: true, opacity: .34, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -40 });
@@ -94,9 +106,40 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
     cast(p, -.016 + i * .0004);
     if (x > FIELD.x0 && x < FIELD.x1 && z > FIELD.z0 && z < FIELD.z1) solids.push([x - .2 * s, x + .2 * s, z - .2 * s, z + .2 * s]);
   };
-  [[-10, 13, 1.2], [11, 17, 1.35], [17, 7, 1], [-17, 24, 1.3], [5, 29, 1.1], [-15, -8, 1.15], [14, -11, 1.25],
-    [36, 26, 1.7], [38, -4, 1.5], [6, -34, 1.6], [30, -28, 1.5]]
+  [[-10, 13, 1.2], [11, 17, 1.35], [17, 7, 1], [-17, 24, 1.3], [5, 29, 1.1], [-15, -8, 1.15], [14, -11, 1.25]]
     .forEach(([x, z, s], i) => tree(x, z, s, i));
+
+  // The same kind of tree, dotted over the grassland as far as you can see
+  const shape = (detail, sides, crowns) => fuse([[new THREE.CylinderGeometry(.14, .22, 2.4, sides, 1, true).translate(0, 1.15, 0), '#5d4030'],
+    ...crowns.map(([x, y, z, r, c]) => [new THREE.IcosahedronGeometry(1, detail).scale(r, r * .82, r).translate(x, y, z), c])]);
+  const SPOT = 21, SPOTS = 5;
+  const orchard = makePieces(scene, {
+    size: SPOT * SPOTS, max: SPOTS * SPOTS, material: mat('#ffffff', { vertexColors: true, roughness: 1 }), colors: ['#ffffff', '#f6f0c8', '#dfe9d2'],
+    full: shape(2, 8, [[0, 3.1, 0, 1.35, '#5f7f38'], [.8, 2.6, .3, .9, '#5f7f38'], [-.75, 2.7, -.2, .95, '#6d8a3c'], [.1, 2.6, -.8, .85, '#7b9440'], [0, 3.9, .1, .85, '#7b9440']]),
+    simple: shape(1, 4, [[0, 3, 0, 1.55, '#66843a'], [.1, 3.8, 0, .95, '#7b9440']]),
+    things(i, j) {
+      const list = [];
+      for (let a = i * SPOTS; a < (i + 1) * SPOTS; a++) for (let b = j * SPOTS; b < (j + 1) * SPOTS; b++) {
+        if (hash(a, b, 101) < .5) continue;
+        const x = (a + hash(a, b, 102)) * SPOT, z = (b + hash(a, b, 103)) * SPOT;
+        if (!grassy(x, z, 5)) continue;
+        let y = -.03; // up on the hills too
+        const hi = Math.floor(x / HILL), hj = Math.floor(z / HILL);
+        for (let p = hi - 1; p <= hi + 1; p++) for (let q = hj - 1; q <= hj + 1; q++) {
+          const h = hillAt(p, q), d = h && 1 - ((x - h[0]) ** 2 + (z - h[2]) ** 2) / h[3] ** 2;
+          if (d > 0) y = Math.max(y, h[1] + h[4] * Math.sqrt(d) - .25);
+        }
+        const size = 1 + hash(a, b, 104) * 1; list.push([x, y, z, size, size * (.9 + hash(a, b, 105) * .3), hash(a, b, 106) * 6.28]);
+      }
+      return list;
+    },
+  });
+  let hillX = Infinity, hillZ = 0;
+  const land = (x, z) => {
+    orchard.update(x, z);
+    if (Math.hypot(x - hillX, z - hillZ) < 50) return;
+    hillX = x; hillZ = z; hills.lay(around(x, z, VIEW * 2, HILL, hillAt));
+  };
 
   /* grass */
   const blade = [], normal = [];
@@ -190,10 +233,10 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   /* air and light: evening in the field, shady in the forest, pale and hazy in the Arctic */
   const color = c => new THREE.Color(c), { smoothstep, lerp } = THREE.MathUtils;
   const base = { fog: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far, sky: hemi.color.clone(), ground: hemi.groundColor.clone(), power: hemi.intensity };
-  const WOODS = { fog: color('#83845f'), near: 16, far: 104, sky: color('#e6e6bd'), ground: base.ground, power: base.power * 1.4 };
-  const SNOW = { fog: color('#cfdfe8'), near: 22, far: 118, sky: color('#e8f3ff'), ground: color('#9db4c8'), power: base.power * 1.25 };
-  const hills = [[green, '#dfeaf1'], [far, '#b9cfde'], [farther, '#c9dbe6']].map(([m, c]) => [m, m.color.clone(), color(c)]);
+  const WOODS = { fog: color('#8f8c66'), near: 28, far: VIEW, sky: color('#e6e6bd'), ground: base.ground, power: base.power * 1.4 };
+  const SNOW = { fog: color('#cfdfe8'), near: 45, far: VIEW, sky: color('#e8f3ff'), ground: color('#9db4c8'), power: base.power * 1.25 };
   const sunny = sun.material.color.clone(), pale = color('#fffdf4');
+  haze.material.color.copy(base.fog);
   let wasWoods = -1, wasCold = -1;
   const air = (woods, chill) => {
     if (woods === wasWoods && chill === wasCold) return;
@@ -205,7 +248,7 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
     hemi.intensity = lerp(base.power, to.power, t);
     cold.visible = chill > 0; cold.material.opacity = chill;
     sun.material.color.lerpColors(sunny, pale, chill);
-    for (const [m, from, snowy] of hills) m.color.lerpColors(from, snowy, chill);
+    haze.material.color.copy(scene.fog.color);
   };
   return {
     solids: [...solids, ...forest.solids, ...arctic.solids],
@@ -214,8 +257,8 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
     update(x, z, dt) {
       const chill = x > FIELD.x0 ? smoothstep(z, FIELD.z1 + 1, FIELD.z1 + 18) : 0;
       air(smoothstep(-x, 25, 40), chill);
-      forest.update(x, z); arctic.update(x, z, chill, dt);
-      const past = (v, lo, hi) => Math.min(0, v - lo) + Math.max(0, v - hi), tile = 340 / 60;
+      land(x, z); forest.update(x, z); arctic.update(x, z, chill, dt);
+      const past = (v, lo, hi) => Math.min(0, v - lo) + Math.max(0, v - hi), tile = 840 / 148;
       distant.position.set(past(x, FIELD.x0, FIELD.x1), 0, past(z, FIELD.z0, FIELD.z1));
       field.position.x = Math.round(distant.position.x / tile) * tile; // whole tiles, so the grass doesn't slide
       field.position.z = Math.round(distant.position.z / tile) * tile;

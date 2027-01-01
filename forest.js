@@ -3,10 +3,11 @@
 // forever, stays the same when you come back, and only the part around you is drawn.
 // Returns { solids, areas, blocked, update }.
 import * as THREE from 'three';
+import { makePieces, VIEW } from './far.js';
 
 export const GATE = { x: -24, z: 10, w: 8, h: 7 };
 const EDGE = -24.6;                       // the forest is everything past this
-const CELL = 5.2, SIGHT = 112;            // one tree per cell; how far trees are drawn
+const CELL = 5.2, ROW = 10;               // one tree per cell; cells along one side of a piece of forest
 const FENCE_STEP = 3;
 
 // Steady random number from 0 to 1 for a grid cell
@@ -105,7 +106,7 @@ export function buildForest(scene, { mat, paint, tuft }) {
     o.renderOrder = order; o.userData.skip = true;
     return o;
   };
-  const TILE = 12, WIDE = 240;
+  const TILE = 12, WIDE = 768;
   const litter = fade => (g, w, h) => {
     g.fillStyle = '#4b5230'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 5000; i++) { g.fillStyle = ['rgba(92,66,38,.4)', 'rgba(38,48,24,.4)', 'rgba(120,110,60,.22)'][i % 3]; g.fillRect(rnd(0, w), rnd(0, h), rnd(1, 5), rnd(1, 5)); }
@@ -152,14 +153,24 @@ export function buildForest(scene, { mat, paint, tuft }) {
 
   /* what grows here */
   const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 9).translate(0, y, 0);
-  const trees = crowd(fuse([[new THREE.CylinderGeometry(.17, .38, 9, 8, 1, true).translate(0, 4.4, 0), '#5b4131'],
-    [cone(2.3, 4, 9.2), '#46724c'], [cone(1.8, 3.6, 11.4), '#4b7950'], [cone(1.2, 3.2, 13.5), '#528254']]),
-  mat('#ffffff', { roughness: 1, vertexColors: true }), 1300, ['#ffffff', '#d3ddd6', '#f3f7cf', '#e3efe0']);
+  const full = fuse([[new THREE.CylinderGeometry(.17, .38, 9, 8, 1, true).translate(0, 4.4, 0), '#5b4131'],
+    [cone(2.3, 4, 9.2), '#46724c'], [cone(1.8, 3.6, 11.4), '#4b7950'], [cone(1.2, 3.2, 13.5), '#528254']]);
+  const plain = (r, h, y) => new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y, 0);
+  const simple = fuse([[new THREE.CylinderGeometry(.17, .38, 9, 4, 1, true).translate(0, 4.4, 0), '#5b4131'],
+    [plain(2.3, 4, 9.2), '#46724c'], [plain(1.8, 3.6, 11.4), '#4b7950'], [plain(1.2, 3.2, 13.5), '#528254']]);
+  const trees = makePieces(scene, {
+    size: CELL * ROW, max: ROW * ROW, full, simple, material: mat('#ffffff', { roughness: 1, vertexColors: true }), colors: ['#ffffff', '#d3ddd6', '#f3f7cf', '#e3efe0'],
+    things(i, j) {
+      const list = [];
+      if (i * CELL * ROW < EDGE) for (let a = 0; a < ROW; a++) for (let b = 0; b < ROW; b++) { const t = treeAt(i * ROW + a, j * ROW + b); if (t) list.push(t); }
+      return list;
+    },
+  });
   const mushrooms = crowd(fuse([[new THREE.CylinderGeometry(.025, .035, .14, 8).translate(0, .06, 0), '#e6d8bd'],
     [new THREE.SphereGeometry(.09, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, .12, 0), '#b8402f']]), mat('#ffffff', { vertexColors: true }), 160);
   const LOG = 3.2;
   const cap = s => new THREE.CircleGeometry(.33, 16).rotateY(s * Math.PI / 2).translate(s * (LOG / 2 + .005), 0, 0);
-  const logs = crowd(fuse([[new THREE.CylinderGeometry(.33, .35, LOG, 14).rotateZ(Math.PI / 2), '#5a4232'], [cap(1), '#c39a68'], [cap(-1), '#c39a68']]), mat('#ffffff', { vertexColors: true }), 40);
+  const logs = crowd(fuse([[new THREE.CylinderGeometry(.33, .35, LOG, 14).rotateZ(Math.PI / 2), '#5a4232'], [cap(1), '#c39a68'], [cap(-1), '#c39a68']]), mat('#ffffff', { vertexColors: true }), 90);
   const grass = crowd(tuft, new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide }), 1700, ['#587a3a', '#466a38', '#6f8240']);
   grass.userData.skip = true; grass.raycast = () => {};
 
@@ -170,11 +181,11 @@ export function buildForest(scene, { mat, paint, tuft }) {
     g.globalCompositeOperation = 'destination-in';
     const e = g.createLinearGradient(0, 0, w, 0); e.addColorStop(0, 'transparent'); e.addColorStop(.5, '#000'); e.addColorStop(1, 'transparent');
     g.fillStyle = e; g.fillRect(0, 0, w, h);
-  }) }), 40);
+  }) }), 130);
   beams.userData.skip = true; beams.raycast = () => {};
 
   /* the field's fence carries on along the edge of the forest, as far as you walk */
-  const wood = mat('#8a6a4a'), RUN = 210;
+  const wood = mat('#8a6a4a'), RUN = 720;
   const fence = dir => {
     const g = new THREE.Group(); scene.add(g);
     for (const y of [.5, .95]) put(new THREE.BoxGeometry(.05, .11, RUN), wood, 0, y, dir * RUN / 2, g);
@@ -223,22 +234,21 @@ export function buildForest(scene, { mat, paint, tuft }) {
   const snap = (v, step) => Math.round(v / step) * step;
   let treeX = Infinity, treeZ = 0, lowX = Infinity, lowZ = 0;
   const update = (x, z) => {
-    const near = x < EDGE + 115;          // past that the trees are lost in the haze
-    for (const o of [trees, logs, grass, mushrooms, beams, floor, rim]) o.visible = near;
+    trees.update(x, z);
+    const near = x < EDGE + VIEW;
+    for (const o of [logs, grass, mushrooms, beams, floor, rim]) o.visible = near;
     if (!near) return;
     const cx = Math.min(x, -55); // from the field you look at the first stretch of forest
     if (Math.abs(cx - treeX) > 7 || Math.abs(z - treeZ) > 7) {
       treeX = cx; treeZ = z;
-      const woods = around(cx, z, SIGHT, CELL, treeAt);
-      trees.lay(woods);
-      logs.lay(around(cx, z, 60, LOG_CELL, logAt));
-      beams.lay(around(cx, z, 45, 19, (i, j) => {
+      logs.lay(around(cx, z, 110, LOG_CELL, logAt));
+      beams.lay(around(cx, z, 80, 19, (i, j) => {
         const bx = (i + hash(i, j, 21)) * 19, bz = (j + hash(i, j, 22)) * 19;
         return bx > EDGE - 5 ? null : [bx, 6.9, bz, .9 + hash(i, j, 23) * .5, 1, .6];
       }));
       const caps = [];
-      for (const [a, , b, , , turn] of woods) {
-        if (turn < 5.7 || Math.hypot(a - cx, b - z) > 35) continue; // around a few of the trees
+      for (const [a, , b, , , turn] of around(cx, z, 40, CELL, treeAt)) {
+        if (turn < 5.7) continue; // around a few of the trees
         for (let k = 0; k < 3; k++) caps.push([a + Math.cos(turn + k * .5) * .65, 0, b + Math.sin(turn + k * .5) * .65, .8 + k * .25, .8 + k * .25, k]);
       }
       mushrooms.lay(caps);
@@ -252,7 +262,8 @@ export function buildForest(scene, { mat, paint, tuft }) {
       lowX = gx; lowZ = z;
       grass.lay(around(gx, z, 34, 1.6, (i, j) => {
         const a = (i + hash(i, j, 31)) * 1.6, b = (j + hash(i, j, 32)) * 1.6;
-        return a > EDGE - .4 || hash(i, j, 33) < .2 ? null : [a, -.03, b, .9 + hash(i, j, 34) * 1.2, .8 + hash(i, j, 35) * 1.1, hash(i, j, 36) * 6.28];
+        const up = Math.min(1, (34 - Math.hypot(a - gx, b - z)) / 9); // grows as you come closer, instead of popping up
+        return a > EDGE - .4 || up <= 0 || hash(i, j, 33) < .2 ? null : [a, -.03, b, .9 + hash(i, j, 34) * 1.2, (.8 + hash(i, j, 35) * 1.1) * up, hash(i, j, 36) * 6.28];
       }));
     }
   };

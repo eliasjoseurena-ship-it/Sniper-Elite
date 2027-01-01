@@ -65,15 +65,15 @@ export const GRIZZLY = {
   start: [[-58, 13], [-74, -16], [-88, 40], [-118, 8], [-52, 56], [-46, -46], [-98, -48], [-122, 62], [-66, 92], [-82, -86],
     [-150, 34], [-150, -22], [-104, 104], [-124, -84], [-48, 128]],
   size: [.92, 1.14], look: { FUR: '#7a5233', DARK: '#553622', TIP: '#8a6040', TAN: '#b08a60', HORN: '#cbbd9e', HUMP: 1 },
-  inside: x => x < -29, safe: me => me.x > -26, middle: me => [min(me.x, -45), me.z], deeper: [-100, 0],
+  inside: x => x < -29, safe: me => me.x > -26, middle: me => [min(me.x, -45), me.z], deeper: [-100, 0], ring: [92, 116], // the trees hide them arriving
 };
 export const POLAR = {
-  start: [[14, 72], [-12, 96], [52, 84], [30, 122], [78, 132], [-8, 146], [92, 62], [56, 160]],
+  start: [[14, 72], [-12, 96], [52, 84], [30, 122], [78, 132], [-8, 146], [92, 62], [56, 160], [122, 96], [134, 150], [20, 180], [100, 176]],
   size: [1.12, 1.34], look: { FUR: '#ded6c3', DARK: '#cdc3ac', TIP: '#e9e3d4', TAN: '#e0d8c6', HORN: '#2b2724', HUMP: .35, BLOOD: '#7a0a0c' },
-  inside: (x, z) => z > 39 && x > -19, safe: me => me.z < 36 || me.x < -24, middle: me => [max(me.x, 0), max(me.z, 55)], deeper: [0, 100],
+  inside: (x, z) => z > 39 && x > -19, safe: me => me.z < 36 || me.x < -24, middle: me => [max(me.x, 0), max(me.z, 55)], deeper: [0, 130], ring: [165, 205],  // wide open, so they come from further away
 };
 
-export function makeBears(scene, { mat, paint, blocked, hurt, killed }, { start, size, look, inside, safe: isSafe, middle, deeper }) {
+export function makeBears(scene, { mat, paint, blocked, hurt, killed }, { start, size, look, inside, safe: isSafe, middle, deeper, ring }) {
   const G = shapes(look), fur = mat('#ffffff', { roughness: 1, vertexColors: true });
   const shadeMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: look.BLOOD ? .5 : 1, // softer on snow
     depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -60, map: paint(64, 64, g => {
@@ -152,8 +152,8 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }, { start,
   const wanderIn = (b, me) => {
     const [cx, cz] = middle(me);
     for (let k = 0; k < 40; k++) {
-      const a = rnd(0, 2 * PI), r = rnd(92, 116), x = cx + cos(a) * r, z = cz + sin(a) * r;
-      if (inside(x, z) && hypot(x - me.x, z - me.z) > 88 && bears.every(o => o === b || hypot(o.x - x, o.z - z) > 22)) return settle(b, x, z);
+      const a = rnd(0, 2 * PI), r = rnd(...ring), x = cx + cos(a) * r, z = cz + sin(a) * r;
+      if (inside(x, z) && !blocked(x, z, 1) && hypot(x - me.x, z - me.z) > ring[0] - 4 && bears.every(o => o === b || hypot(o.x - x, o.z - z) > 22)) return settle(b, x, z);
     }
     settle(b, cx + deeper[0], cz + deeper[1]);
   };
@@ -277,9 +277,9 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }, { start,
         b.age += dt; b.speed *= Math.exp(-dt * 5);
         if (b.age > b.time + .5) { wanderIn(b, me); b.bar.visible = false; continue; }
         pose(b, {}, dt);
-      } else if (d > 145 && !isSafe(me)) wanderIn(b, me); // you've walked away: meet a new one instead
+      } else if (d > ring[1] + 30 && !isSafe(me)) wanderIn(b, me); // you've walked away: meet a new one instead
       else pose(b, think(b, me, dt), dt);
-      b.root.visible = d < (isSafe(me) ? 130 : 112); // the haze hides them beyond that
+      b.root.visible = d < 240; // a speck beyond that
       showBar(b, me, d, dt);
     }
   };
