@@ -2,6 +2,7 @@
 // Returns { solids, areas, blocked, update }; boxes are [x0, x1, z0, z1].
 import * as THREE from 'three';
 import { buildForest, GATE } from './forest.js';
+import { buildArctic, ICE_GATE } from './arctic.js';
 
 export const FIELD = { x0: -24, x1: 24, z0: -18, z1: 34 }; // inside the fence
 const SUN = new THREE.Vector3(-.62, .2, .76).normalize();  // direction towards the sun
@@ -27,10 +28,21 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
       g.fillStyle = s; g.fillRect(0, 0, w, h);
     }),
   }), 0, 0, 0, distant);
-  sky.renderOrder = -2;
+  sky.renderOrder = -6;
   const sun = put(new THREE.CircleGeometry(15, 48), new THREE.MeshBasicMaterial({ color: '#ffe3b0', fog: false, depthWrite: false, toneMapped: false }), ...SUN.clone().multiplyScalar(180), distant);
-  sun.lookAt(0, 0, 0); sun.renderOrder = -1;
+  sun.lookAt(0, 0, 0); sun.renderOrder = -4;
   for (const o of [sky, sun]) { o.userData.skip = true; o.raycast = () => {}; }
+
+  // The Arctic's cold sky fades in over the sunset
+  const cold = put(new THREE.SphereGeometry(189, 32, 24), new THREE.MeshBasicMaterial({
+    side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false, transparent: true,
+    map: paint(8, 512, (g, w, h) => {
+      const s = g.createLinearGradient(0, 0, 0, h);
+      s.addColorStop(0, '#2d4a72'); s.addColorStop(.25, '#5783ab'); s.addColorStop(.42, '#a5c6da'); s.addColorStop(.5, '#dbe8ee'); s.addColorStop(1, '#dbe8ee');
+      g.fillStyle = s; g.fillRect(0, 0, w, h);
+    }),
+  }), 0, 0, 0, distant);
+  cold.renderOrder = -5; cold.userData.skip = true; cold.raycast = () => {};
 
   /* ground and hills */
   const field = new THREE.Mesh(new THREE.CircleGeometry(170, 48), mat('#ffffff', { roughness: 1, map: paint(512, 512, (g, w, h) => {
@@ -54,7 +66,7 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   for (const [m, dist, tall, wide, n, turn] of [[green, 78, 9, 26, 11, 0], [far, 112, 24, 34, 11, .3], [farther, 145, 38, 40, 12, .1]]) {
     for (let i = 0; i < n; i++) {
       const a = turn + i / n * Math.PI * 2;
-      if (m === green && Math.sin(a) < -.35) continue; // the forest is there
+      if (m === green && (Math.sin(a) < -.35 || Math.cos(a) > .3)) continue; // the forest or the Arctic is there
       put(ball, m, Math.sin(a) * dist, -2, Math.cos(a) * dist, distant).scale.set(wide * rnd(.85, 1.2), tall * rnd(.6, 1.15), wide * .7);
     }
   }
@@ -83,7 +95,7 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
     if (x > FIELD.x0 && x < FIELD.x1 && z > FIELD.z0 && z < FIELD.z1) solids.push([x - .2 * s, x + .2 * s, z - .2 * s, z + .2 * s]);
   };
   [[-10, 13, 1.2], [11, 17, 1.35], [17, 7, 1], [-17, 24, 1.3], [5, 29, 1.1], [-15, -8, 1.15], [14, -11, 1.25],
-    [-12, 46, 1.7], [16, 48, 1.5], [36, 26, 1.7], [38, -4, 1.5], [6, -34, 1.6], [30, -28, 1.5]]
+    [36, 26, 1.7], [38, -4, 1.5], [6, -34, 1.6], [30, -28, 1.5]]
     .forEach(([x, z, s], i) => tree(x, z, s, i));
 
   /* grass */
@@ -103,7 +115,8 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
     // Thicker near the door, thinner far away
     const a = rnd(0, Math.PI * 2), r = 4 + Math.random() ** 1.4 * 34, x = Math.sin(a) * r, z = Math.cos(a) * r + 3;
     if (Math.abs(x) < W / 2 + .4 && Math.abs(z) < D / 2 + .4) continue;
-    if (Math.abs(x) < 1.8 && z > 0 && z < D / 2 + 6) continue;
+    if (Math.abs(x) < 1.8 && z > 0) continue; // path to the Arctic
+    if (z > FIELD.z1) continue;
     if (x < FIELD.x0 || (x < 0 && Math.abs(z - Math.min(10, 5 - x * .8)) < 1.5)) continue; // forest, path
     at.position.set(x, -.04, z); at.rotation.y = rnd(0, 6); at.scale.setScalar(rnd(.7, 1.7)); at.updateMatrix();
     grass.setMatrixAt(i, at.matrix);
@@ -116,7 +129,10 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   /* fence */
   const wood = mat('#8a6a4a');
   const { x0, x1, z0, z1 } = FIELD, posts = [];
-  for (let x = x0; x <= x1; x += 3) posts.push([x, z0], [x, z1]);
+  for (let x = x0; x <= x1; x += 3) {
+    posts.push([x, z0]);
+    if (Math.abs(x - ICE_GATE.x) > ICE_GATE.w / 2 + 1.5) posts.push([x, z1]);
+  }
   for (let z = z0 + 3; z < z1; z += 3) {
     posts.push([x1, z]);
     if (Math.abs(z - GATE.z) > GATE.w / 2 + 1.5) posts.push([x0, z]);
@@ -125,7 +141,9 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   posts.forEach(([x, z], i) => { at.position.set(x, .57, z); at.rotation.set(0, 0, 0); at.scale.setScalar(1); at.updateMatrix(); pole.setMatrixAt(i, at.matrix); });
   scene.add(pole);
   for (const y of [.5, .95]) {
-    for (const z of [z0, z1]) box(x1 - x0, .11, .05, wood, (x0 + x1) / 2, y, z);
+    box(x1 - x0, .11, .05, wood, (x0 + x1) / 2, y, z0);
+    const gap = ICE_GATE.w / 2 + .6, long = x1 - ICE_GATE.x - gap;
+    for (const s of [-1, 1]) box(long, .11, .05, wood, ICE_GATE.x + s * (gap + long / 2), y, z1);
     box(.05, .11, z1 - z0, wood, x1, y, (z0 + z1) / 2);
     // The west side leaves room for the forest gate
     const a = GATE.z - GATE.w / 2 - .6, b = GATE.z + GATE.w / 2 + .6;
@@ -167,13 +185,36 @@ export function buildOutside(scene, { ROOM, DOOR, mat, metal, paint, steel, hemi
   const X = W / 2 + .12, Zb = D / 2 + .12;
   solids.push([-X, -W / 2 + .1, -Zb, Zb], [W / 2 - .1, X, -Zb, Zb], [-X, X, -Zb, -D / 2 + .2],
     [-X, -DOOR.w / 2, D / 2 - .2, Zb], [DOOR.w / 2, X, D / 2 - .2, Zb]);
-  const forest = buildForest(scene, { mat, paint, hemi, tuft });
+  const forest = buildForest(scene, { mat, paint, tuft }), arctic = buildArctic(scene, { mat, paint });
+
+  /* air and light: evening in the field, shady in the forest, pale and hazy in the Arctic */
+  const color = c => new THREE.Color(c), { smoothstep, lerp } = THREE.MathUtils;
+  const base = { fog: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far, sky: hemi.color.clone(), ground: hemi.groundColor.clone(), power: hemi.intensity };
+  const WOODS = { fog: color('#83845f'), near: 16, far: 104, sky: color('#e6e6bd'), ground: base.ground, power: base.power * 1.4 };
+  const SNOW = { fog: color('#cfdfe8'), near: 22, far: 118, sky: color('#e8f3ff'), ground: color('#9db4c8'), power: base.power * 1.25 };
+  const hills = [[green, '#dfeaf1'], [far, '#b9cfde'], [farther, '#c9dbe6']].map(([m, c]) => [m, m.color.clone(), color(c)]);
+  const sunny = sun.material.color.clone(), pale = color('#fffdf4');
+  let wasWoods = -1, wasCold = -1;
+  const air = (woods, chill) => {
+    if (woods === wasWoods && chill === wasCold) return;
+    wasWoods = woods; wasCold = chill;
+    const to = chill > 0 ? SNOW : WOODS, t = chill > 0 ? chill : woods; // never both: a fence keeps them apart
+    scene.fog.color.lerpColors(base.fog, to.fog, t);
+    scene.fog.near = lerp(base.near, to.near, t); scene.fog.far = lerp(base.far, to.far, t);
+    hemi.color.lerpColors(base.sky, to.sky, t); hemi.groundColor.lerpColors(base.ground, to.ground, t);
+    hemi.intensity = lerp(base.power, to.power, t);
+    cold.visible = chill > 0; cold.material.opacity = chill;
+    sun.material.color.lerpColors(sunny, pale, chill);
+    for (const [m, from, snowy] of hills) m.color.lerpColors(from, snowy, chill);
+  };
   return {
-    solids: [...solids, ...forest.solids],
-    areas: [[FIELD.x0 + .5, FIELD.x1 - .5, FIELD.z0 + .5, FIELD.z1 - .5], ...forest.areas],
-    blocked: forest.blocked,
-    update(x, z) {
-      forest.update(x, z);
+    solids: [...solids, ...forest.solids, ...arctic.solids],
+    areas: [[FIELD.x0 + .5, FIELD.x1 - .5, FIELD.z0 + .5, FIELD.z1 - .5], ...forest.areas, ...arctic.areas],
+    blocked: (x, z, size) => forest.blocked(x, z, size) || arctic.blocked(x, z, size),
+    update(x, z, dt) {
+      const chill = x > FIELD.x0 ? smoothstep(z, FIELD.z1 + 1, FIELD.z1 + 18) : 0;
+      air(smoothstep(-x, 25, 40), chill);
+      forest.update(x, z); arctic.update(x, z, chill, dt);
       const past = (v, lo, hi) => Math.min(0, v - lo) + Math.max(0, v - hi), tile = 340 / 60;
       distant.position.set(past(x, FIELD.x0, FIELD.x1), 0, past(z, FIELD.z0, FIELD.z1));
       field.position.x = Math.round(distant.position.x / tile) * tile; // whole tiles, so the grass doesn't slide

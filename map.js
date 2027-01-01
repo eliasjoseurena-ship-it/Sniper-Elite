@@ -24,7 +24,7 @@ const BIOMES = [
     area: 'M0 520C150 575 240 495 325 560S400 700 402 800H0z', art: many([[205, 572], [330, 672], [235, 672, .8]], pool).concat(many([[160, 590], [270, 582], [372, 645], [285, 705, .8]], reed)) },
   { id: 'volcano', name: 'Volcano', about: 'Black rock and rivers of lava. Watch your step.', land: '#7a4b4f', at: [512, 706],
     area: 'M800 520C650 575 565 500 475 565S398 700 402 800H800z', art: many([[540, 620, .8]], volcano).concat(many([[650, 590], [447, 668, .8], [635, 655, .8]], lava)) },
-  { id: 'snow', name: 'Snowy mountains', about: 'Freezing peaks with the best view on the island.', land: '#e6eff6', at: [400, 222],
+  { id: 'arctic', name: 'Arctic', about: 'Endless snow and ice, and hungry polar bears. Walk straight out of the warehouse to the gate.', land: '#e6eff6', at: [400, 222],
     area: 'M0 0H800V215C650 285 560 215 420 250S180 285 0 215z', art: many([[300, 150, .9], [510, 155, .9], [400, 130, 1.15], [215, 205, .55], [600, 210, .55]], peak) },
 ];
 
@@ -53,6 +53,10 @@ export function spotOnMap(x, z) {
   const deep = Math.max(0, -x - 24), into = Math.min(1, deep / 25), up = z - 10;
   const field = Math.max(285, Math.min(525, 440 - z * 4.4));
   const woods = 396 - Math.sign(up) * 140 * (1 - Math.exp(-Math.abs(up) / 110));
+  if (z > 34 && x > -24) { // so does the Arctic, up and to the left
+    const far = z - 34, t = Math.min(1, far / 15), y = 255 - 130 * (1 - Math.exp(-far / 110));
+    return [x < 24 ? 410 - x * 4.7 : 297 - 90 * (1 - Math.exp((24 - x) / 110)), 285 + (y - 285) * t];
+  }
   return [deep ? 523 + 170 * (1 - Math.exp(-deep / 90)) : 410 - x * 4.7, field + (woods - field) * into];
 }
 export const heading = yaw => 180 - yaw * 180 / Math.PI;

@@ -1,4 +1,4 @@
-// Grizzly bears: how they look, move, notice you and make up their minds.
+// Grizzly and polar bears: how they look, move, notice you and make up their minds.
 //
 //  forage / walk  minding their own business
 //  alert          saw or heard you: a quick rear up and roar if you're near, a long stare if not
@@ -9,15 +9,14 @@ import * as THREE from 'three';
 import { fuse } from './forest.js';
 import { bearVoice } from './sound.js';
 
-const COUNT = 10, NEAR = 42, LOST = 60, HOME = -29;              // they stay in the forest: x below this
-const START = [[-58, 13], [-74, -16], [-88, 40], [-118, 8], [-52, 56], [-46, -46], [-98, -48], [-122, 62], [-66, 92], [-82, -86]];
+const NEAR = 42, LOST = 60;
 const { sin, cos, abs, max, min, hypot, random, PI } = Math;
 const rnd = (a, b) => a + random() * (b - a);
 const clamp = (v, a, b) => max(a, min(b, v));
 const wrap = a => Math.atan2(sin(a), cos(a));
 
 /* ---------- body ---------- */
-function shapes() {
+function shapes({ FUR, DARK, TIP, TAN, HORN, HUMP, BLOOD }) {
   const lump = (x, y, z, rx, ry, rz, detail = 18, shag = .02) => {
     const g = new THREE.SphereGeometry(1, detail, Math.round(detail * .7)), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { // uneven, like thick fur (same bump for points that touch)
@@ -29,24 +28,55 @@ function shapes() {
     return g.scale(rx, ry, rz).translate(x, y, z);
   };
   const claw = (x, y, z) => new THREE.ConeGeometry(.012, .075, 5).rotateX(-1.9).translate(x, y, z);
-  const FUR = '#7a5233', DARK = '#553622', TIP = '#8a6040', TAN = '#b08a60', BLACK = '#17120f', HORN = '#cbbd9e';
+  const BLACK = '#17120f';
 
   const torso = fuse([[lump(0, 1, -.42, .43, .47, .56), FUR], [lump(0, .93, .12, .45, .44, .66), FUR], [lump(0, .97, .58, .42, .45, .46), FUR],
-    [lump(0, 1.37, -.42, .27, .22, .36), TIP], [lump(0, 1.27, .1, .3, .13, .55), TIP], [lump(0, 1.12, 1.02, .09, .09, .08, 10), DARK]]);
-  const head = fuse([[lump(0, .02, -.16, .29, .32, .42), FUR], [lump(0, .1, -.52, .25, .23, .27), FUR], [lump(0, .02, -.79, .115, .1, .2, 14, .01), TAN],
+    [lump(0, 1.37 - .1 * (1 - HUMP), -.42, .27, .22 * HUMP, .36), TIP], [lump(0, 1.27, .1, .3, .13, .55), TIP], [lump(0, 1.12, 1.02, .09, .09, .08, 10), DARK]]);
+  const head = fuse([[lump(0, .02, -.16, .29, .32, .42), FUR], [lump(0, .1, -.52, .25, .23, .27), FUR], [lump(0, .02, -.79, .115, .1, .2, 28, .01), TAN],
     [lump(0, .055, -.975, .052, .042, .035, 10, 0), BLACK], [lump(-.18, .29, -.45, .08, .085, .045, 10), DARK], [lump(.18, .29, -.45, .08, .085, .045, 10), DARK],
     [lump(-.105, .15, -.757, .026, .028, .02, 8, 0), BLACK], [lump(.105, .15, -.757, .026, .028, .02, 8, 0), BLACK]]);
   const tooth = x => new THREE.ConeGeometry(.012, .045, 5).translate(x, .045, -.2);
-  const jaw = fuse([[lump(0, 0, -.12, .085, .042, .16, 12, .01), TAN], [lump(0, .022, -.12, .06, .03, .13, 10, 0), '#7a2f30'], [tooth(-.05), '#f0e6cf'], [tooth(.05), '#f0e6cf']]);
+  const jaw = fuse([[lump(0, 0, -.12, .085, .042, .16, 24, .01), TAN], [lump(0, .022, -.12, .06, .03, .13, 10, 0), '#7a2f30'], [tooth(-.05), '#f0e6cf'], [tooth(.05), '#f0e6cf']]);
   const upper = r => fuse([[lump(0, -.18, 0, r, .33, r * 1.15, 14), FUR]]);
   const lower = fuse([[lump(0, -.2, 0, .115, .27, .125, 14), DARK], [lump(0, -.42, -.07, .13, .07, .19, 12, .01), DARK],
     ...[-.08, -.03, .03, .08].map(x => [claw(x, -.44, -.27), HORN])]);
+  if (BLOOD) { // soaked around the mouth, with splashes up the face and down the chest
+    const wet = (x, y, z) => .035 * (sin(x * 41 + z * 23) + sin(y * 37 - z * 29 + x * 11));
+    stain(head, (x, y, z) => z > -.945 || y < .01 ? (-.64 - z) * 7 + (.05 - y) * 8 + wet(x, y, z) * 14 : 0, BLOOD);
+    stain(jaw, (x, y, z) => 1.1 + wet(x, y, z) * 8, BLOOD);
+    stain(torso, (x, y, z) => (-.8 - z) * 9 + (1.05 - y) * 1.5 + wet(x, y, z) * 9, BLOOD);
+  }
   return { torso, head, jaw, front: upper(.185), hind: upper(.225), lower };
 }
 
-export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
-  const G = shapes(), fur = mat('#ffffff', { roughness: 1, vertexColors: true });
-  const shadeMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -60, map: paint(64, 64, g => {
+// Colour parts of a shape; how(x, y, z) says how much, from 0 to 1
+function stain(geo, how, tone) {
+  const p = geo.attributes.position, c = geo.attributes.color, t = new THREE.Color(tone), was = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    was.fromBufferAttribute(c, i);
+    if (was.r + was.g + was.b < .1) continue; // eyes and nose stay black
+    was.lerp(t, clamp(how(p.getX(i), p.getY(i), p.getZ(i)), 0, .94));
+    c.setXYZ(i, was.r, was.g, was.b);
+  }
+}
+
+// Each kind keeps to its own land. inside: where they may walk; safe: you're out of their reach
+export const GRIZZLY = {
+  start: [[-58, 13], [-74, -16], [-88, 40], [-118, 8], [-52, 56], [-46, -46], [-98, -48], [-122, 62], [-66, 92], [-82, -86],
+    [-150, 34], [-150, -22], [-104, 104], [-124, -84], [-48, 128]],
+  size: [.92, 1.14], look: { FUR: '#7a5233', DARK: '#553622', TIP: '#8a6040', TAN: '#b08a60', HORN: '#cbbd9e', HUMP: 1 },
+  inside: x => x < -29, safe: me => me.x > -26, middle: me => [min(me.x, -45), me.z], deeper: [-100, 0],
+};
+export const POLAR = {
+  start: [[14, 72], [-12, 96], [52, 84], [30, 122], [78, 132], [-8, 146], [92, 62], [56, 160]],
+  size: [1.12, 1.34], look: { FUR: '#ded6c3', DARK: '#cdc3ac', TIP: '#e9e3d4', TAN: '#e0d8c6', HORN: '#2b2724', HUMP: .35, BLOOD: '#7a0a0c' },
+  inside: (x, z) => z > 39 && x > -19, safe: me => me.z < 36 || me.x < -24, middle: me => [max(me.x, 0), max(me.z, 55)], deeper: [0, 100],
+};
+
+export function makeBears(scene, { mat, paint, blocked, hurt, killed }, { start, size, look, inside, safe: isSafe, middle, deeper }) {
+  const G = shapes(look), fur = mat('#ffffff', { roughness: 1, vertexColors: true });
+  const shadeMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: look.BLOOD ? .5 : 1, // softer on snow
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -60, map: paint(64, 64, g => {
     const s = g.createRadialGradient(32, 32, 4, 32, 32, 32);
     s.addColorStop(0, 'rgba(0,0,0,.6)'); s.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = s; g.fillRect(0, 0, 64, 64);
@@ -74,7 +104,7 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
     shade.rotation.x = -PI / 2; shade.position.y = .02; shade.userData.skip = true; root.add(shade);
     return Object.assign(bear, { root, tip, body, head, jaw, legs, shade });
   };
-  const bears = Array.from({ length: COUNT }, build);
+  const bears = start.map(build);
 
   /* ---------- health bars ---------- */
   const strip = new THREE.PlaneGeometry(1, 1).translate(.5, 0, 0); // grows from its left end
@@ -104,7 +134,7 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
   /* ---------- life ---------- */
   const settle = (b, x, z) => {
     for (let k = 0; k < 30 && blocked(x, z, .8); k++) { x -= rnd(-.6, 1.4); z += rnd(-1.2, 1.2); }
-    Object.assign(b, { x, z, dir: rnd(-PI, PI), speed: 0, health: 100, shown: 100, notice: 0, phase: rnd(0, 6), rear: 0, fall: 0, swipe: 0, hurtLeg: 1, gape: 0, stare: 0, nod: 0, size: rnd(.92, 1.14) });
+    Object.assign(b, { x, z, dir: rnd(-PI, PI), speed: 0, health: 100, shown: 100, notice: 0, phase: rnd(0, 6), rear: 0, fall: 0, swipe: 0, hurtLeg: 1, gape: 0, stare: 0, nod: 0, size: rnd(...size) });
     b.root.scale.setScalar(b.size); b.root.visible = true; b.tip.rotation.z = 0; b.tip.position.y = 0;
     enter(b, random() < .6 ? 'forage' : 'walk');
   };
@@ -118,26 +148,26 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
     const v = clamp(1 - hypot(b.x - me.x, b.z - me.z) / 60, 0, 1) ** 1.4;
     if (v > .02) bearVoice(kind, v);
   };
-  // A fresh bear, out of sight in the trees around you
+  // A fresh bear, out of sight around you
   const wanderIn = (b, me) => {
-    const cx = min(me.x, -45);
+    const [cx, cz] = middle(me);
     for (let k = 0; k < 40; k++) {
-      const a = rnd(0, 2 * PI), r = rnd(92, 116), x = cx + cos(a) * r, z = me.z + sin(a) * r;
-      if (x < HOME - 6 && hypot(x - me.x, z - me.z) > 88 && bears.every(o => o === b || hypot(o.x - x, o.z - z) > 22)) return settle(b, x, z);
+      const a = rnd(0, 2 * PI), r = rnd(92, 116), x = cx + cos(a) * r, z = cz + sin(a) * r;
+      if (inside(x, z) && hypot(x - me.x, z - me.z) > 88 && bears.every(o => o === b || hypot(o.x - x, o.z - z) > 22)) return settle(b, x, z);
     }
-    settle(b, cx - 100, me.z);
+    settle(b, cx + deeper[0], cz + deeper[1]);
   };
-  const reset = () => bears.forEach((b, i) => { b.x = b.z = 1e4; settle(b, ...START[i]); });
+  const reset = () => bears.forEach((b, i) => { b.x = b.z = 1e4; settle(b, ...start[i]); });
 
   const save = () => bears.map(b => b.mood === 'dead' ? null : { x: b.x, z: b.z, health: b.health });
   const restore = (list, me) => bears.forEach((b, i) => {
     const s = Array.isArray(list) && list[i];
-    if (!s || !(s.x < HOME) || !Number.isFinite(s.x + s.z) || !(s.health > 0)) return wanderIn(b, me);
+    if (!s || !inside(s.x, s.z) || !Number.isFinite(s.x + s.z) || !(s.health > 0)) return wanderIn(b, me);
     settle(b, s.x, s.z);
     if (s.health < 100) { b.health = b.shown = s.health; b.hurtLeg = .72; }
   });
 
-  // Walk or run towards a heading, going round the trees
+  // Walk or run towards a heading, going round whatever is in the way
   const move = (b, want, pace, turning, dt) => {
     let best = want;
     for (const off of [0, .45, -.45, .9, -.9, 1.5, -1.5, 2.3, -2.3]) {
@@ -147,14 +177,14 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
     b.dir = wrap(b.dir + clamp(wrap(best - b.dir), -turning * dt, turning * dt));
     b.speed += (pace * b.hurtLeg - b.speed) * min(1, dt * 3.5);
     const nx = b.x - sin(b.dir) * b.speed * dt, nz = b.z - cos(b.dir) * b.speed * dt;
-    const free = (x, z) => x < HOME && (!blocked(x, z, .5) || blocked(b.x, b.z, .5));
+    const free = (x, z) => inside(x, z) && (!blocked(x, z, .5) || blocked(b.x, b.z, .5));
     if (free(nx, b.z)) b.x = nx;
     if (free(b.x, nz)) b.z = nz;
   };
 
   const think = (b, me, dt) => {
     const dx = me.x - b.x, dz = me.z - b.z, d = hypot(dx, dz), toYou = Math.atan2(-dx, -dz);
-    const safe = me.x > HOME + 3;          // you're out in the field
+    const safe = isSafe(me);
     const angle = abs(wrap(toYou - b.dir));
     b.age += dt;
 
@@ -201,7 +231,7 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
     for (const o of bears) {
       if (o === b || o.mood === 'dead') continue;
       const ox = b.x - o.x, oz = b.z - o.z, l = hypot(ox, oz);
-      if (l < 2.6 && l > .01) { const x = b.x + ox / l * dt * 1.5, z = b.z + oz / l * dt * 1.5; if (x < HOME && !blocked(x, z, .5)) { b.x = x; b.z = z; } }
+      if (l < 2.6 && l > .01) { const x = b.x + ox / l * dt * 1.5, z = b.z + oz / l * dt * 1.5; if (inside(x, z) && !blocked(x, z, .5)) { b.x = x; b.z = z; } }
     }
     return { headDown, rear, stare, angle: wrap(toYou - b.dir) };
   };
@@ -247,9 +277,9 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
         b.age += dt; b.speed *= Math.exp(-dt * 5);
         if (b.age > b.time + .5) { wanderIn(b, me); b.bar.visible = false; continue; }
         pose(b, {}, dt);
-      } else if (d > 145 && me.x < HOME) wanderIn(b, me); // you've walked away: meet a new one instead
+      } else if (d > 145 && !isSafe(me)) wanderIn(b, me); // you've walked away: meet a new one instead
       else pose(b, think(b, me, dt), dt);
-      b.root.visible = d < 108 || me.x > HOME; // the haze hides them beyond that
+      b.root.visible = d < (isSafe(me) ? 130 : 112); // the haze hides them beyond that
       showBar(b, me, d, dt);
     }
   };
@@ -261,7 +291,7 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
       const d = hypot(b.x - me.x, b.z - me.z);
       if (d > 130 || b.struck) { b.struck = false; continue; }
       if (b.mood === 'charge' && d < LOST) continue;
-      enter(b, d < NEAR && me.x < HOME ? 'charge' : 'flee');
+      enter(b, d < NEAR && !isSafe(me) ? 'charge' : 'flee');
     }
   };
 
@@ -272,9 +302,11 @@ export function makeBears(scene, { mat, paint, blocked, hurt, killed }) {
     b.struck = true;                       // it reacts to the hit, not the noise
     if (b.health <= 0) { b.side = random() < .5 ? -1 : 1; b.fall = 0; say(b, me, 'moan'); enter(b, 'dead'); killed(); return; }
     b.hurtLeg = .72; say(b, me, 'roar');
-    enter(b, hypot(b.x - me.x, b.z - me.z) < LOST && me.x < HOME ? 'charge' : 'flee');
+    enter(b, hypot(b.x - me.x, b.z - me.z) < LOST && !isSafe(me) ? 'charge' : 'flee');
   };
 
   reset();
-  return { update, bang, shot, reset, save, restore, bears };
+  const herd = { update, bang, shot, reset, save, restore, bears };
+  for (const b of bears) b.herd = herd;
+  return herd;
 }

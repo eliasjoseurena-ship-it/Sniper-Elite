@@ -170,7 +170,7 @@ nav{display:flex;flex-direction:column;align-items:center;gap:clamp(20px,4vh,40p
 <p id="biome" role="status"></p>
 <div id="map" role="dialog" aria-label="Map" hidden>
 <svg id="isle" viewBox="0 0 800 800" aria-label="Island map with six biomes"></svg>
-<div id="legend"><h2>Map</h2><p id="about" aria-live="polite"></p><small>The white arrow is you. The Grasslands and the Forest are open.</small><button id="shut" type="button">Close</button></div>
+<div id="legend"><h2>Map</h2><p id="about" aria-live="polite"></p><small>The white arrow is you. The Grasslands, the Forest and the Arctic are open.</small><button id="shut" type="button">Close</button></div>
 </div>
 </div>
 <script>
@@ -230,7 +230,7 @@ const showHealth = v => {
 const follow = (x, z, yaw, health) => {
   here = [x, z, yaw];
   if (Math.ceil(health) !== shownHealth) showHealth(Math.ceil(health));
-  const now = x < -25 ? 'Forest' : x > -23 && z > 5.6 ? 'Grasslands' : biome;
+  const now = x < -25 ? 'Forest' : z > 35.5 ? 'Arctic' : x > -23 && z > 5.6 && z < 33 ? 'Grasslands' : biome;
   if (now !== biome) enterBiome(now);
   const [a, b] = spotOnMap(x, z), k = mapSize / 752; // the corner map shows 24 to 776
   $('dart').style.transform = `translate(${(a - 24) * k}px,${(b - 24) * k}px) rotate(${heading(yaw)}deg)`;
@@ -370,7 +370,7 @@ $('exit').addEventListener('pointerup', e => {
 // Self-updating: when the website changes, reload, but never in the middle of a game
 if (/(\.github\.io|^localhost)$/.test(location.hostname)) {
   navigator.serviceWorker?.register('sw.js').catch(() => {});
-  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js', 'outside.js', 'forest.js', 'bears.js', 'blood.js'].map(async f => {
+  const stamp = async () => (await Promise.all(['./', 'game.js', 'rifle.js', 'sound.js', 'map.js', 'legs.js', 'outside.js', 'forest.js', 'arctic.js', 'bears.js', 'blood.js'].map(async f => {
     const res = await fetch(f, { method: 'HEAD', cache: 'no-store' });
     if (!res.ok) throw new Error(res.status);
     return res.headers.get('etag') || res.headers.get('last-modified');

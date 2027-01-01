@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { Reflector } from './vendor/three/Reflector.js';
 import { makeRifle, MUZZLE } from './rifle.js';
 import { makeLegs } from './legs.js';
-import { makeBears } from './bears.js';
+import { makeBears, GRIZZLY, POLAR } from './bears.js';
 import { makeBlood } from './blood.js';
 import { buildOutside } from './outside.js';
 import { gunshot, boltClick, doorRumble, wakeSound } from './sound.js';
@@ -363,7 +363,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
         if (out) { wound(out); blood.spray(out.point, back.ray.direction, head); }
         blood.spray(h.point, dir, head);
       } else { puff.position.copy(h.point).addScaledVector(dir, -.1); puffAge = 0; } // still shows it hit
-      bears.shot(h.object, { x: px, z: pz });
+      bear.herd.shot(h.object, { x: px, z: pz });
     }
     if (!hit) return;
     const n = hit.face.normal.clone();
@@ -383,13 +383,14 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   /* ---------- bears ---------- */
   const SWIPE = 34;                 // three swipes and you're out
   let health = 100, healing = 0, asleep = 0, shove = 0, shoveX = 0, shoveZ = 0;
-  const bears = makeBears(scene, { mat, paint, blocked, killed: onKill, hurt(x, z) {
+  const world = { mat, paint, blocked, killed: onKill, hurt(x, z) {
     if (asleep) return;
     health = Math.max(0, health - SWIPE); healing = 0;
     shove = 1; shoveX = x; shoveZ = z; kick = 3;
     if (!health) asleep = 1.6;   // then you wake up back at the warehouse
     onHurt(!health);
-  } });
+  } };
+  const grizzlies = makeBears(scene, world, GRIZZLY), polars = makeBears(scene, world, POLAR), herds = [grizzlies, polars];
   const updateHurt = dt => {
     healing += dt;
     if (healing > 6 && !asleep) health = Math.min(100, health + 8 * dt); // left alone for a bit, you recover
@@ -422,7 +423,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     wait = RELOAD; kick = 1; flashAge = 0;
     flash.rotation.z = rnd(0, 6.28);
     gunshot(); boltClick(.42);
-    bears.bang({ x: px, z: pz });
+    for (const h of herds) h.bang({ x: px, z: pz });
   };
 
   // Bend an arm so the hand lands on a point given in body space
@@ -612,13 +613,14 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     });
     updateGear(dt);
     updateDoor(dt);
-    updateWorld(px, pz);
+    updateWorld(px, pz, dt);
     blood.update(dt);
-    bears.update(dt, { x: px, z: pz, yaw, pitch, pace: Math.min(1, l) * (scoped ? .4 : sprinting ? 1.8 : 1) }); // running is loud
+    const who = { x: px, z: pz, yaw, pitch, pace: Math.min(1, l) * (scoped ? .4 : sprinting ? 1.8 : 1) }; // running is loud
+    for (const h of herds) h.update(dt, who);
     updateHurt(dt);
     onMove(px, pz, yaw, health);
     // Skip the reflection when the walls hide the mirror anyway
-    mirror.visible = pz < D / 2 || Math.abs(px) < DOOR.w / 2 + (pz - D / 2) * .5;
+    mirror.visible = pz < 28 && (pz < D / 2 || Math.abs(px) < DOOR.w / 2 + (pz - D / 2) * .5); // too small to see from the Arctic
   }
 
   function resize() {
@@ -656,7 +658,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
     equipped = scoped = looking = sprinting = false;
     aim = wait = kick = 0; flashAge = puffAge = 9; blood.clear();
     holes.forEach(h => h.removeFromParent()); holes.length = 0;
-    health = 100; asleep = shove = 0; bears.reset();
+    health = 100; asleep = shove = 0; herds.forEach(h => h.reset());
     doorAge = doorOpen = 0; rumbled = false;
     slats.forEach(s => { s.visible = true; });
     release(); report();
@@ -672,7 +674,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
       px = x; pz = z; yaw = s.yaw; pitch = Math.max(-1.25, Math.min(1.25, s.pitch));
       const kept = s.health ?? 100 - (s.wounds | 0) * SWIPE; // older saves counted swipes
       health = kept > 0 && kept <= 100 ? kept : 100; healing = 0;
-      bears.restore(s.bears, { x: px, z: pz });
+      grizzlies.restore(s.bears, { x: px, z: pz }); polars.restore(s.polars, { x: px, z: pz });
       if (s.rifle) equip(true);
       return;
     }
@@ -687,6 +689,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
   tick(0);
   yaw = Math.PI; tick(0); // and the views outside
   yaw = Math.PI / 2; tick(0);
+  pz = 60; tick(0);
   spawn();
 
   return {
@@ -704,7 +707,7 @@ export function createGame(canvas, stick, onGear, onMove, onHurt, onKill) {
       renderer.setAnimationLoop(null);
     },
     // Everything needed to carry on later; null while a bear has knocked you out
-    save: () => asleep ? null : { x: px, z: pz, yaw, pitch, health, rifle: equipped, door: doorAge > DOOR.wait, bears: bears.save() },
+    save: () => asleep ? null : { x: px, z: pz, yaw, pitch, health, rifle: equipped, door: doorAge > DOOR.wait, bears: grizzlies.save(), polars: polars.save() },
     // Freeze while something covers the view; everything stays as it was
     pause(on) {
       playing = !on; last = 0;

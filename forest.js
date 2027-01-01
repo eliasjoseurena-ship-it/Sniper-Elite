@@ -10,7 +10,7 @@ const CELL = 5.2, SIGHT = 112;            // one tree per cell; how far trees ar
 const FENCE_STEP = 3;
 
 // Steady random number from 0 to 1 for a grid cell
-function hash(x, z, k) {
+export function hash(x, z, k) {
   let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263) ^ Math.imul(k, 1274126177);
   h = Math.imul(h ^ h >>> 13, 1274126177); h ^= h >>> 16;
   h = Math.imul(h, 2246822519); h ^= h >>> 13;
@@ -46,38 +46,58 @@ export function fuse(parts) {
   return out;
 }
 
-export function buildForest(scene, { mat, paint, hemi, tuft }) {
-  const solids = [], at = new THREE.Object3D(), tint = new THREE.Color();
-  const put = (geo, m, x, y, z, parent = scene) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
-  // A set of copies that can be laid out again as you walk
-  const crowd = (geo, m, max, colors) => {
-    const o = new THREE.InstancedMesh(geo, m, max);
-    o.frustumCulled = false; o.count = 0; scene.add(o);
-    o.lay = list => {
-      o.count = Math.min(max, list.length);
-      for (let i = 0; i < o.count; i++) {
-        const [x, y, z, s, sy, turn] = list[i];
-        at.position.set(x, y, z); at.scale.set(s, sy, s); at.rotation.set(0, turn, 0); at.updateMatrix();
-        o.setMatrixAt(i, at.matrix);
-        if (colors) o.setColorAt(i, tint.set(colors[Math.floor(turn * 97) % colors.length]));
-      }
-      o.instanceMatrix.needsUpdate = true;
-      if (o.instanceColor) o.instanceColor.needsUpdate = true;
-      o.computeBoundingSphere(); // bullets check this first
-    };
-    return o;
-  };
-  // Every cell within reach of a point
-  const around = (cx, cz, reach, size, make) => {
-    const list = [];
-    for (let i = Math.floor((cx - reach) / size); i <= (cx + reach) / size; i++) {
-      for (let j = Math.floor((cz - reach) / size); j <= (cz + reach) / size; j++) {
-        const t = make(i, j);
-        if (t && (t[0] - cx) ** 2 + (t[2] - cz) ** 2 < reach * reach) list.push(t);
-      }
+const at = new THREE.Object3D(), tint = new THREE.Color();
+// A set of copies that can be laid out again as you walk
+export const crowdIn = scene => (geo, m, max, colors) => {
+  const o = new THREE.InstancedMesh(geo, m, max);
+  o.frustumCulled = false; o.count = 0; scene.add(o);
+  o.lay = list => {
+    o.count = Math.min(max, list.length);
+    for (let i = 0; i < o.count; i++) {
+      const [x, y, z, s, sy, turn] = list[i];
+      at.position.set(x, y, z); at.scale.set(s, sy, s); at.rotation.set(0, turn, 0); at.updateMatrix();
+      o.setMatrixAt(i, at.matrix);
+      if (colors) o.setColorAt(i, tint.set(colors[Math.floor(turn * 97) % colors.length]));
     }
-    return list;
+    o.instanceMatrix.needsUpdate = true;
+    if (o.instanceColor) o.instanceColor.needsUpdate = true;
+    o.computeBoundingSphere(); // bullets check this first
   };
+  return o;
+};
+// Every cell within reach of a point
+export const around = (cx, cz, reach, size, make) => {
+  const list = [];
+  for (let i = Math.floor((cx - reach) / size); i <= (cx + reach) / size; i++) {
+    for (let j = Math.floor((cz - reach) / size); j <= (cz + reach) / size; j++) {
+      const t = make(i, j);
+      if (t && (t[0] - cx) ** 2 + (t[2] - cz) ** 2 < reach * reach) list.push(t);
+    }
+  }
+  return list;
+};
+
+// A painted wooden board
+export function signBoard(text, wood, ink) {
+  const board = document.createElement('canvas'); board.width = 1024; board.height = 256;
+  const sign = new THREE.CanvasTexture(board); sign.colorSpace = THREE.SRGBColorSpace; sign.anisotropy = 8;
+  const letter = () => {
+    const c = board.getContext('2d');
+    c.fillStyle = wood; c.fillRect(0, 0, 1024, 256);
+    c.strokeStyle = 'rgba(20,12,6,.35)'; c.lineWidth = 3;
+    for (let y = 22; y < 256; y += 30) { c.beginPath(); c.moveTo(0, y); c.bezierCurveTo(300, y + 14, 700, y - 14, 1024, y + 4); c.stroke(); }
+    c.fillStyle = ink; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '190px "Saira Stencil One", Impact, sans-serif'; c.fillText(text, 512, 140);
+    sign.needsUpdate = true;
+  };
+  letter(); document.fonts?.load('190px "Saira Stencil One"').then(letter, () => {});
+  return sign;
+}
+
+export function buildForest(scene, { mat, paint, tuft }) {
+  const solids = [];
+  const put = (geo, m, x, y, z, parent = scene) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
+  const crowd = crowdIn(scene);
 
   /* ground */
   const flat = (geo, extra, order) => {
@@ -101,29 +121,34 @@ export function buildForest(scene, { mat, paint, hemi, tuft }) {
   floor.position.y = rim.position.y = -.026;
   const FLOOR_X = EDGE - 3 - WIDE / 2; rim.position.x = EDGE;
 
-  // Path from the warehouse to the gate, where it fades out
-  const line = new THREE.CatmullRomCurve3([[0, 5], [-4, 8.6], [-13, 9.8], [-22, 10], [-27, 10]].map(([x, z]) => new THREE.Vector3(x, 0, z)));
-  const STEPS = 40, pos = [], uv = [], tone = [], index = [];
-  line.getSpacedPoints(STEPS).forEach((p, i) => {
-    const d = line.getTangentAt(i / STEPS), w = 1.7, a = Math.min(1, (STEPS - i) / 7);
-    pos.push(p.x - d.z * w, -.02, p.z + d.x * w, p.x + d.z * w, -.02, p.z - d.x * w);
-    uv.push(0, i / 4, 1, i / 4); tone.push(1, 1, 1, a, 1, 1, 1, a);
-    if (i) index.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2, i * 2 + 1, i * 2 - 1);
-  });
-  const ribbon = new THREE.BufferGeometry();
-  ribbon.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  ribbon.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  ribbon.setAttribute('color', new THREE.Float32BufferAttribute(tone, 4));
-  ribbon.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
-  ribbon.setIndex(index);
-  flat(ribbon, { vertexColors: true, map: paint(128, 128, (g, w, h) => {
+  // Paths from the warehouse to the two gates, where they fade out
+  const dirt = paint(128, 128, (g, w, h) => {
     g.fillStyle = '#96704a'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 700; i++) { g.fillStyle = i % 2 ? 'rgba(70,48,28,.3)' : 'rgba(200,165,120,.25)'; g.fillRect(rnd(0, w), rnd(0, h), 3, 2); }
     g.globalCompositeOperation = 'destination-in';
     const s = g.createLinearGradient(0, 0, w, 0);
     s.addColorStop(0, 'transparent'); s.addColorStop(.28, '#000'); s.addColorStop(.72, '#000'); s.addColorStop(1, 'transparent');
     g.fillStyle = s; g.fillRect(0, 0, w, h);
-  }) }, -2);
+  });
+  const trail = points => {
+    const line = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+    const STEPS = 40, pos = [], uv = [], tone = [], index = [];
+    line.getSpacedPoints(STEPS).forEach((p, i) => {
+      const d = line.getTangentAt(i / STEPS), w = 1.7, a = Math.min(1, (STEPS - i) / 7);
+      pos.push(p.x - d.z * w, -.02, p.z + d.x * w, p.x + d.z * w, -.02, p.z - d.x * w);
+      uv.push(0, i / 4, 1, i / 4); tone.push(1, 1, 1, a, 1, 1, 1, a);
+      if (i) index.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2, i * 2 + 1, i * 2 - 1);
+    });
+    const ribbon = new THREE.BufferGeometry();
+    ribbon.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    ribbon.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    ribbon.setAttribute('color', new THREE.Float32BufferAttribute(tone, 4));
+    ribbon.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+    ribbon.setIndex(index);
+    flat(ribbon, { vertexColors: true, map: dirt }, -2);
+  };
+  trail([[0, 5], [-4, 8.6], [-13, 9.8], [-22, 10], [-27, 10]]);
+  trail([[0, 6], [.7, 14], [-.5, 24], [0, 33], [0, 38]]);
 
   /* what grows here */
   const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 9).translate(0, y, 0);
@@ -191,48 +216,28 @@ export function buildForest(scene, { mat, paint, hemi, tuft }) {
   }
   for (const [x, w] of [[-3.2, 1.8], [.6, 2.4], [3.6, 1.3]]) g(new THREE.SphereGeometry(1, 14, 8), moss, x, top + 1.36, 0).scale.set(w * .6, .16, .5);
 
-  const board = document.createElement('canvas'); board.width = 1024; board.height = 256;
-  const sign = new THREE.CanvasTexture(board); sign.colorSpace = THREE.SRGBColorSpace; sign.anisotropy = 8;
-  const letter = () => {
-    const c = board.getContext('2d');
-    c.fillStyle = '#4b3323'; c.fillRect(0, 0, 1024, 256);
-    c.strokeStyle = 'rgba(20,12,6,.35)'; c.lineWidth = 3;
-    for (let y = 22; y < 256; y += 30) { c.beginPath(); c.moveTo(0, y); c.bezierCurveTo(300, y + 14, 700, y - 14, 1024, y + 4); c.stroke(); }
-    c.fillStyle = '#ffe9c4'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '190px "Saira Stencil One", Impact, sans-serif'; c.fillText('FOREST', 512, 140);
-    sign.needsUpdate = true;
-  };
-  letter(); document.fonts?.load('190px "Saira Stencil One"').then(letter, () => {});
-  const face = mat('#ffffff', { map: sign });
+  const face = mat('#ffffff', { map: signBoard('FOREST', '#4b3323', '#ffe9c4') });
   g(new THREE.BoxGeometry(5.4, 1.35, .16), [timber, timber, timber, timber, face, face], 0, top - 1.95, .1);
   for (const x of [-2.1, 2.1]) g(new THREE.CylinderGeometry(.03, .03, .8, 6), iron, x, top - 1, .1);
 
-  /* air and light */
-  const dusk = scene.fog.color.clone(), shade = new THREE.Color('#83845f'), day = hemi.color.clone(), dim = new THREE.Color('#e6e6bd');
-  const near = scene.fog.near, distance = scene.fog.far, power = hemi.intensity;
   const snap = (v, step) => Math.round(v / step) * step;
-  let last = -1, treeX = Infinity, treeZ = 0, lowX = Infinity, lowZ = 0;
+  let treeX = Infinity, treeZ = 0, lowX = Infinity, lowZ = 0;
   const update = (x, z) => {
-    const t = THREE.MathUtils.smoothstep(-x, -GATE.x + 1, -GATE.x + 16);
-    if (t !== last) {
-      last = t;
-      scene.fog.color.lerpColors(dusk, shade, t);
-      scene.fog.near = THREE.MathUtils.lerp(near, 16, t); scene.fog.far = THREE.MathUtils.lerp(distance, 104, t);
-      hemi.color.lerpColors(day, dim, t); hemi.intensity = power * (1 + .4 * t);
-    }
-
+    const near = x < EDGE + 115;          // past that the trees are lost in the haze
+    for (const o of [trees, logs, grass, mushrooms, beams, floor, rim]) o.visible = near;
+    if (!near) return;
     const cx = Math.min(x, -55); // from the field you look at the first stretch of forest
     if (Math.abs(cx - treeX) > 7 || Math.abs(z - treeZ) > 7) {
       treeX = cx; treeZ = z;
-      const near = around(cx, z, SIGHT, CELL, treeAt);
-      trees.lay(near);
+      const woods = around(cx, z, SIGHT, CELL, treeAt);
+      trees.lay(woods);
       logs.lay(around(cx, z, 60, LOG_CELL, logAt));
       beams.lay(around(cx, z, 45, 19, (i, j) => {
         const bx = (i + hash(i, j, 21)) * 19, bz = (j + hash(i, j, 22)) * 19;
         return bx > EDGE - 5 ? null : [bx, 6.9, bz, .9 + hash(i, j, 23) * .5, 1, .6];
       }));
       const caps = [];
-      for (const [a, , b, , , turn] of near) {
+      for (const [a, , b, , , turn] of woods) {
         if (turn < 5.7 || Math.hypot(a - cx, b - z) > 35) continue; // around a few of the trees
         for (let k = 0; k < 3; k++) caps.push([a + Math.cos(turn + k * .5) * .65, 0, b + Math.sin(turn + k * .5) * .65, .8 + k * .25, .8 + k * .25, k]);
       }
